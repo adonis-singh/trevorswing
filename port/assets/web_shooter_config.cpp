@@ -1,3 +1,4 @@
+#include <cstring>
 #include <stdexcept>
 
 #include "msm2/web_shooter_config.h"
@@ -28,7 +29,44 @@ bool flag(const Node& n, std::string_view name) {
   const Node* v = n.find(name);
   return v && v->number != 0;
 }
+// An enum field's value by its name's place in the enum (data/re/enums.tsv); an unauthored field keeps its default.
+template <size_t N> void named(uint32_t& f, const Node& n, std::string_view name, const char* const (&values)[N]) {
+  const Node* v = n.find(name);
+  if (!v) return;
+  for (size_t i = 0; i < N; ++i)
+    if (v->text == values[i]) return void(f = uint32_t(i));
+  throw std::runtime_error("web shooter config: " + std::string(name) + " has the unknown value " + v->text);
+}
+// kEmitter00 .. kEmitter15 and the like: the two digits; kNone is 16.
+void indexed(uint32_t& f, const Node& n, std::string_view name) {
+  const Node* v = n.find(name);
+  if (!v) return;
+  const std::string& t = v->text;
+  if (t == "kNone") return void(f = 16);
+  if (t.size() < 3 || t[t.size() - 2] < '0' || t[t.size() - 2] > '1' || t[t.size() - 1] < '0' || t[t.size() - 1] > '9')
+    throw std::runtime_error("web shooter config: " + std::string(name) + " has the unknown value " + t);
+  f = uint32_t(t[t.size() - 2] - '0') * 10 + uint32_t(t[t.size() - 1] - '0');
+}
+const char* const kButtons[] = {"kInputFire", "kInputAltFire", "kInputReload", "kInputZoom", "kInputThrow", "kInputBlock", "kInputMoveX", "kInputMoveY", "kInputWebLine",
+                                "kInputFireMJWebShooter", "kNone"};  // enum 0x58d054ed
+const char* const kTriggerTypes[] = {"kNone", "kSingleShot", "kAutoShot", "kContinuous", "kChargeUp", "kMelee", "kCustom", "kSingleShotRelease", "kSingleShotTap",
+                                     "kMultipress", "kMultiPressFireOnRelease", "kChargeUpAutoRelease"};  // enum 0x402910d0
+const char* const kResponses[] = {"kNone", "kFire", "kCancelFire", "kStopFire", "kReload", "kCancelReload", "kCompleteReload", "kCustom", "kMultipressPrefire", "kPrefire",
+                                  "kSustainFire"};  // enum 0xbcfeb3f2
+const char* const kHands[] = {"kRight", "kLeft", "kInvalid"};  // enum 0x34b80851
+const char* const kVibrations[] = {"kImpact_None", "kImpact_Light", "kImpact_Medium", "kImpact_Heavy", "kImpact_Extreme"};  // enum 0x3b1e2e8d
+const char* const kTriggerFlags[] = {"kAlwaysAllowFire", "kPassiveFire", "kNoLockExternal", "kRequireAimMode", "kRequestAimMode", "kOnlyIfAimMode", "kNotInAimMode",
+                                     "kAllowReadyingFire", "kUniversalRateOfFire", "kAllowDeferredFire", "kIgnoreNoFireAnim", "kFireOnEquip", "kNoTargetingData",
+                                     "kIsFullBodyAnim", "kNoRecoil"};  // flags 0xa80df7b6: bit = the name's place
 }  // namespace
+
+std::array<uint8_t, 0xa8> WebShooterTrigger::Image() const {
+  std::array<uint8_t, 0xa8> b{};
+  const auto put = [&b](size_t off, auto v) { std::memcpy(b.data() + off, &v, sizeof v); };
+  put(8, buttonId), put(0xc, type), put(0x10, response), put(0x14, flags), put(0x18, emitter), put(0x1c, ammo), put(0x20, shot), put(0x24, accuracy), put(0x28, userState);
+  put(0x2c, fireSoundRange), put(0x30, roundsPerSecond), put(0x60, handId), put(0x78, uint8_t(isChargeUp)), put(0x7c, chargeTime), put(0x80, ammoConsumption), put(0x84, vibration);
+  return b;
+}
 
 WebShooterConfig LoadWebShooterConfig(const assets::Archives& archives) {
   const auto weapon = assets::LoadConfig(archives, "configs/equipment/wpn_web_shooter_weapon.config");
@@ -97,6 +135,27 @@ WebShooterConfig LoadWebShooterConfig(const assets::Archives& archives) {
     str(t.hand, tr, "HandType");
     str(t.shotIndex, tr, "ShotIndex");
     str(t.emitterIndex, tr, "EmitterIndex");
+    str(t.fireAnimName, tr, "FireAnimName");
+    named(t.buttonId, tr, "Button", kButtons);
+    named(t.type, tr, "TriggerType", kTriggerTypes);
+    named(t.response, tr, "ResponseType", kResponses);
+    named(t.handId, tr, "HandType", kHands);
+    indexed(t.emitter, tr, "EmitterIndex");
+    indexed(t.ammo, tr, "AmmoIndex");
+    indexed(t.shot, tr, "ShotIndex");
+    indexed(t.accuracy, tr, "AccuracyIndex");
+    indexed(t.userState, tr, "UserStateIndex");
+    if (const Node* fl = get(tr, "TriggerFlags")) {
+      for (const Node& one : fl->items) {
+        uint32_t bit = 0;
+        Node holder;
+        holder.kind = Node::Kind::Object, holder.names = {"f"}, holder.items = {one};
+        named(bit, holder, "f", kTriggerFlags);
+        t.flags |= 1u << bit;
+      }
+    }
+    num(t.fireSoundRange, tr, "FireSoundRange");
+    named(t.vibration, tr, "VibrationLevel", kVibrations);
     num(t.roundsPerSecond, tr, "RoundsPerSecond");
     num(t.chargeTime, tr, "ChargeTime");
     num(t.ammoConsumption, tr, "AmmoConsumption");

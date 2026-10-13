@@ -1,6 +1,8 @@
 // The RB web shooter's configs from the install (configs/equipment/wpn_web_shooter_weapon.config, WeaponConfigGame, and its ammo item), read through
-// assets::ConfigNode. Fields the config does not author are left 0 / false: MSM2's class constructor defaults were not read.
+// assets::ConfigNode. Fields the config does not author are left 0 / false (MSM2's class constructor defaults were not read), except the triggers'.
 #pragma once
+#include <array>
+#include <cstdint>
 #include <string>
 #include <vector>
 
@@ -17,10 +19,17 @@ struct WebShooterShot {
   bool forceFixedSpeed = false, mustHitTarget = false, stopOnGroundHit = false, hitWaterCollision = false;
 };
 
+// A TriggerList entry (WeaponTriggerDataGame, 0xa8 bytes). The names are the install's; the numbers are the values MSM2's object holds: an unauthored field has its
+// SetDefaults value (WeaponTriggerData 0x3985960: Button kInputFire, TriggerType kNone, ResponseType kFire, no flags, the five indexes kNone = 16, FireSoundRange 10,
+// RoundsPerSecond 1; WeaponTriggerDataGame vf10 0x20bf550: HandType kInvalid = 2, IsChargeUp 0, ChargeTime 1, AmmoConsumption -1, VibrationLevel 1).
 struct WebShooterTrigger {
-  std::string comment, button, triggerType, hand, shotIndex, emitterIndex;
-  float roundsPerSecond = 0, chargeTime = 0, ammoConsumption = -1;
+  std::string comment, button, triggerType, hand, shotIndex, emitterIndex, fireAnimName;
+  uint32_t buttonId = 0, type = 0, response = 1, flags = 0, emitter = 16, ammo = 16, shot = 16, accuracy = 16, userState = 16, handId = 2, vibration = 1;
+  float fireSoundRange = 10, roundsPerSecond = 1, chargeTime = 1, ammoConsumption = -1;
   bool isChargeUp = false;
+  // The object's scalar fields at MSM2's offsets (+8 Button .. +0x30 RoundsPerSecond, +0x60 HandType, +0x78 IsChargeUp, +0x7c ChargeTime, +0x80 AmmoConsumption,
+  // +0x84 VibrationLevel); the strings' fields are zero.
+  std::array<uint8_t, 0xa8> Image() const;
 };
 
 struct WebShooterConfig {
