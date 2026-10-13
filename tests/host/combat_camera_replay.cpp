@@ -124,6 +124,16 @@ int main(int argc, char** argv) {
     Check(config.zoom.size() == 1 && config.zoom[0].ruleSpeeds.size() == 3 && config.zoom[0].defaultSpeed.cooldown == 0.5f && config.zoom[0].ruleSpeeds[2].cooldown == 0.6f,
           "the install's CombatCameraConfig: one ZoomToFitEnemies entry, three rules with a speed of their own, the third's cooldown the class default");
     Check(config.frustum[0] == 0.8f && config.frustum[1] == 0.8f && config.frustum[2] == 0.8f && config.frustum[3] == 0.92f, "the install's FrustumSize: 0.8, 0.8, 0.8, 0.92");
+    {
+        const auto fit = msm2host::LoadCombatCameraFitEntries(archives);
+        int speeds = 0;
+        if (!fit.empty())
+            for (const auto& list : fit[0].rules)
+                for (const auto& rule : list) speeds += rule.overrideSpeed;
+        Check(fit.size() == 1 && fit[0].rules[0].size() == 1 && fit[0].rules[1].size() == 2 && fit[0].rules[2].size() == 11 && fit[0].defaultDistance == 5.0f && fit[0].offScreenMaxIgnore == 20.0f &&
+                  fit[0].defaultBonus == 3.0f && speeds == 3,
+              "the install's zoom entry for ZoomFit: 1 + 2 + 11 rules, three with a speed of their own, DefaultDistance 5, EnemyOffScreenMaxIgnoreDist 20, the bonus the class default 3");
+    }
     if (fails) return 1;
     const cc::ZoomEntry& entry = config.zoom[0];
     const float kAspect = 16.0f / 9.0f;

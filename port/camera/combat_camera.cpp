@@ -437,4 +437,88 @@ void FramePoints(uint8_t* m, const PointsIn& in) {
   FramePointsOf(m, in.position, 1.0f, single, in);
 }
 
+float PlaneFit(const Vec4 planes[6], const Vec3& p, const Vec3& d) {
+  sf far = 0.0f;
+  for (int i : {0, 2, 3, 4, 5}) {
+    const Vec4& n = planes[i];
+    const sf side = (sf(n.y) * p.y + sf(n.x) * p.x) + (sf(n.z) * p.z + n.w);
+    if (side >= 0.0f) continue;  // vcomiss / jae: a NaN counts as behind
+    const sf along = i == 0 ? (sf(n.y) * d.y + sf(n.x) * d.x) + sf(n.z) * d.z : (sf(n.x) * d.x + sf(n.y) * d.y) + sf(n.z) * d.z;
+    far = fmax_sse(-(side / along), far);
+  }
+  return float(far);
+}
+
+FitOut ZoomFit(uint8_t* m, const FitIn& in, FitWorld& world) {
+  FitOut out;
+  if (!in.entry) return out;
+  const FitEntry& e = *in.entry;
+  out.ran = true;
+  for (int l = 0; l < 3; l++) out.state[l].assign(e.rules[l].size(), 0);
+  float fit = -1.0f;
+  wr<float>(m, kRuleFit, -1.0f);
+  int firstDefault = -1, firstClose = -1;
+  const auto speedOf = [&](int list, size_t i) {
+    if (e.rules[list][i].overrideSpeed) out.speedList = list, out.speedIndex = int(i);
+  };
+  for (size_t i = 0; i < e.rules[0].size(); i++) {
+    if (firstDefault >= 0) continue;
+    if (!world.Applies(0, int(i))) {
+      out.state[0][i] = 2;
+      continue;
+    }
+    if (world.Act(0, int(i), fit)) {
+      wr<float>(m, kRuleFit, fit);
+      speedOf(0, i);
+    }
+    firstDefault = int(i), out.state[0][i] = 1;
+  }
+  for (size_t i = 0; i < e.rules[1].size(); i++) {
+    if (firstClose >= 0) continue;
+    if (!world.Applies(1, int(i))) {
+      out.state[1][i] = 2;
+      continue;
+    }
+    if (world.Act(1, int(i), fit)) speedOf(1, i);
+    firstClose = int(i), out.state[1][i] = 1;
+  }
+  if (firstClose >= 0 && !m[kCloseMode]) wr<double>(m, kCloseModeStart, in.now);
+  if (firstClose < 0 && m[kCloseMode]) wr<double>(m, kCloseModeEnd, in.now);
+  m[kCloseMode] = firstClose >= 0;
+  for (size_t i = 0; i < e.rules[2].size(); i++) {
+    if (!world.Applies(2, int(i))) {
+      out.state[2][i] = 2;
+      continue;
+    }
+    if (world.Act(2, int(i), fit)) speedOf(2, i);
+    out.state[2][i] = 1;
+  }
+  sf distance = fit >= 0.0f ? fit : e.defaultDistance;
+  const FitRule* rule = firstClose >= 0 ? &e.rules[1][size_t(firstClose)] : firstDefault >= 0 ? &e.rules[0][size_t(firstDefault)] : nullptr;
+  const sf bonus = rule && rule->overrideBonus ? rule->bonus : e.defaultBonus;
+  if (bonus > 0.0f) {
+    const Frustum& fr = in.frustum;
+    const Vec3 pivot = rd<Vec3>(m, kPivot);
+    Mat4 frame = rd<Mat4>(m, kFrameMatrix);
+    frame.r[3] = {pivot.x, pivot.y, pivot.z, 1.0f};
+    Vec4 planes[6];
+    FrustumPlanes(frame, fr.nearDist, fr.farDist, fr.left, float(-sf(fr.right)), fr.top, float(-sf(fr.bottom)), planes);
+    const Vec3 forward{frame.r[2].x, frame.r[2].y, frame.r[2].z};
+    const sf reach = sf(e.offScreenMaxIgnore) * e.offScreenMaxIgnore;
+    sf nearest = 1.0e30f;  // .rdata 0x52f96c0
+    const uint32_t count = rd<uint32_t>(m, kTargetCount);  // not capped here: 0x9975b0 builds at most 32
+    for (uint32_t t = 0; t < count && kTargets + 0x24 * size_t(t) + 0x18 <= kMoverSize; t++) {
+      Vec3 p = rd<Vec3>(m, kTargets + 0x24 * size_t(t) + 0xc);
+      p.y = float(sf(1.0f) + p.y);
+      const sf dy = sf(p.y) - pivot.y, dx = sf(p.x) - pivot.x, dz = sf(p.z) - pivot.z;
+      const sf sq = (dy * dy + dx * dx) + dz * dz;
+      if (sq >= reach) continue;  // vcomiss / jae: a NaN is fitted
+      nearest = fmin_sse(sf(PlaneFit(planes, p, forward)), nearest);
+    }
+    if (!(nearest >= 1.0e30f) && nearest > distance) distance = distance + fmin_sse(nearest - distance, bonus);
+  }
+  wr<float>(m, kFitDistance, float(distance));
+  return out;
+}
+
 }  // namespace msm2::combatcam

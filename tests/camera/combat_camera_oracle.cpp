@@ -16,6 +16,9 @@
 // 0x9d8ab0 / 0x9d9300 / 0x9d6e30 / 0xf271a0 / 0xf27050 and the engine's atan2 run as they are, the port's inputs of them are the exe's own answers),
 // 0x997ea0 (the pivot; stubs: the node's vf11, the camera actor's place 0x3333780; ProfileStep, ExpDecay, tanf, the blender's getters, 0x3333910,
 // 0x9d5ea0 and 0x993460 run), 0x997470 and 0x992d10 (stubs: the joints' matrices 0x2b15fe0 / 0x2b15dc0 and Mat4_Mul, which answers the joint's).
+// And the zoom-to-fit rules' frame 0x998350 with 0x994b50 (round fourteen; a fifth as many cases again): the rules' conditions 0x996760 and actions
+// 0x993500 are stubs that answer from the case and log their calls (they are not ported); the rule arrays' getters, the framing frustum 0x994f50 and
+// the planes 0x9945e0 run. Compared: the mover, the rules' bytes (their DebugState), the order of the stubs' calls; 0x994b50 also on its own.
 // Usage: combat_camera_oracle <recordings dir> <test set file> [cases]
 #include <algorithm>
 #include <cmath>
@@ -314,6 +317,44 @@ void RandomPoints(uint8_t* m, bool special) {
     std::memcpy(m + kFramePoints + 0x10 * size_t(q) + 4, &p, 12);
   }
 }
+
+// 0x998350's rules: the entry's three arrays of ZoomToFitRuleContainer and what the stubs of 0x996760 (the conditions) and 0x993500 (the action) answer.
+alignas(16) uint8_t g_rules[3][8][0x78];
+struct FitCase {
+  uint8_t applies[3][8], acts[3][8], writes[3][8];
+  float fits[3][8];
+} Z;
+bool RuleOf(const uint8_t* rule, int* list, int* index) {
+  for (int l = 0; l < 3; l++)
+    for (int q = 0; q < 8; q++)
+      if (rule == g_rules[l][q]) return *list = l, *index = q, true;
+  return false;
+}
+enum { kLApplies = 100, kLAct };
+MSABI uint8_t s_ruleApplies(uint8_t* mover, uint8_t* rule, uint8_t* node) {  // 0x996760
+  int l = 0, q = 0;
+  if (!(mover == g_mover[0] && RuleOf(rule, &l, &q) && node == (W.node ? g_node : nullptr))) ERR;
+  g_log[0].push_back({kLApplies, {float(l), float(q)}});
+  return Z.applies[l][q];
+}
+MSABI uint8_t s_ruleAct(uint8_t* mover, float* fit, uint8_t* rule, uint8_t* node) {  // 0x993500
+  int l = 0, q = 0;
+  if (!(mover == g_mover[0] && RuleOf(rule, &l, &q) && node == (W.node ? g_node : nullptr))) ERR;
+  g_log[0].push_back({kLAct, {float(l), float(q), *fit}});
+  if (Z.writes[l][q]) *fit = Z.fits[l][q];
+  return Z.acts[l][q];
+}
+struct FitStubs final : FitWorld {
+  bool Applies(int l, int q) override {
+    g_log[1].push_back({kLApplies, {float(l), float(q)}});
+    return Z.applies[l][q] != 0;
+  }
+  bool Act(int l, int q, float& fit) override {
+    g_log[1].push_back({kLAct, {float(l), float(q), fit}});
+    if (Z.writes[l][q]) fit = Z.fits[l][q];
+    return Z.acts[l][q] != 0;
+  }
+};
 
 bool SameLogs() {
   bool same = g_log[0].size() == g_log[1].size();
@@ -839,6 +880,111 @@ int main(int argc, char** argv) {
   }
   std::fprintf(stderr, "%d cases of the frame points: %d of 0x992d10 on its own (%d single), 0x997470 left 0/1/2 points %d/%d/%d; the joints asked in %d\n", pointCases, direct, singles, pointsAdded[0],
                pointsAdded[1], pointsAdded[2], jointCases);
+  // 0x998350 with 0x994b50: the zoom-to-fit rules' frame and the bonus for the targets off the screen. The conditions and the actions are stubs.
+  e.patch_jump(0x996760, (const void*)&s_ruleApplies);
+  e.patch_jump(0x993500, (const void*)&s_ruleAct);
+  const auto oFit = o.fn<MSABI void (*)(void*)>(0x998350);
+  const auto oPlaneFit = o.fn<MSABI float (*)(const void*, const float*, const float*)>(0x994b50);
+  int fitCases = 0, fitDirect = 0, fitNoEntry = 0, fitDefault = 0, fitClose = 0, fitGrown = 0, fitRuleSpeed = 0, fitBehind = 0, fitTargets = 0, fitNear = 0, fitEdges = 0;
+  for (int i = 0; i < n / 5; ++i) {
+    ++fitCases;
+    uint8_t* m = g_mover[0];
+    RandomBytes(m, kMoverSize);
+    for (auto& l : g_log) l.clear();
+    const bool special = r.chance(12);
+    const auto f = [&](float scale) { return special ? F(scale) : r.uni(-scale, scale); };
+    RandomFraming(m, special);
+    W.node = r.chance(90);
+    if (r.chance(15)) {  // 0x994b50 on its own
+      ++fitDirect;
+      msm2::Vec4 planes[6];
+      const Frustum fr = FramingFrustum(get<float>(g_camera[0], 0x74), get<float>(g_viewport, 0x41c), reinterpret_cast<const float*>(g_config + 0x198));
+      FrustumPlanes(g_frame, fr.nearDist, fr.farDist, fr.left, -fr.right, fr.top, -fr.bottom, planes);
+      if (special) (&planes[0].x)[r.next() % 24] = F(3.0f);
+      const Vec3 p = RandomPoint(special);
+      const Vec3 d = r.chance(70) ? Vec3{g_frame.r[2].x, g_frame.r[2].y, g_frame.r[2].z} : Vec3{f(1.0f), f(1.0f), f(1.0f)};
+      const float got = PlaneFit(planes, p, d), want = oPlaneFit(planes, &p.x, &d.x);
+      fitBehind += std::memcmp(&want, &g_zero, 4) != 0;
+      k.eq_bytes({reinterpret_cast<const uint8_t*>(&got), 4}, {reinterpret_cast<const uint8_t*>(&want), 4}, "0x994b50", uint64_t(i));
+      continue;
+    }
+    RandomBytes(g_entry, sizeof g_entry), RandomBytes(reinterpret_cast<uint8_t*>(g_rules), sizeof g_rules), RandomBytes(reinterpret_cast<uint8_t*>(&Z), sizeof Z);
+    FitEntry entry;
+    const float near = r.chance(50) ? 1.0f : 0.05f;  // half the cases with distances the targets off the screen can beat
+    const bool held = r.chance(94);
+    put<uint64_t>(m, kZoomEntry, held ? reinterpret_cast<uint64_t>(g_entry) : 0);
+    fitNoEntry += !held;
+    for (int l = 0; l < 3; l++) {
+      const uint32_t count = r.chance(15) ? 0 : uint32_t(1 + r.next() % 8);
+      put<uint64_t>(g_entry, 0x28 + 0x10 * size_t(l), reinterpret_cast<uint64_t>(g_rules[l]));  // 0x3098730: a non-negative qword is the array's address
+      put<uint32_t>(g_entry, 0x30 + 0x10 * size_t(l), count);
+      for (uint32_t q = 0; q < 8; q++) {
+        uint8_t* rule = g_rules[l][q];
+        rule[0x38] = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next()), rule[0x60] = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next());
+        put<float>(rule, 0x64, r.chance(15) ? Pick({0.0f, -0.0f, -1.0f}) : r.chance(88) ? r.uni(0.0f, 6.0f) : F(6.0f));
+        Z.applies[l][q] = uint8_t(r.chance(l == 2 ? 60 : 70) ? 0 : r.chance(85) ? 1 : r.next());
+        Z.acts[l][q] = uint8_t(r.chance(25) ? 0 : r.chance(85) ? 1 : r.next());
+        Z.writes[l][q] = r.chance(80);
+        Z.fits[l][q] = r.chance(8) ? Pick({0.0f, -0.0f, -1.0f}) : r.chance(90) ? r.uni(2.0f, 12.0f) * near : F(12.0f);
+        if (q < count) entry.rules[l].push_back({rule[0x38] != 0, rule[0x60] != 0, get<float>(rule, 0x64)});
+      }
+    }
+    put<float>(g_entry, 0x18, r.chance(88) ? r.uni(2.0f, 8.0f) * near : F(8.0f));
+    put<float>(g_entry, 0x24, r.chance(10) ? Pick({0.0f, 1.0e9f}) : r.chance(88) ? r.uni(3.0f, 40.0f) : F(40.0f));
+    put<float>(g_entry, 0x78, r.chance(15) ? Pick({0.0f, -0.0f, -1.0f}) : r.chance(88) ? r.uni(0.0f, 6.0f) : F(6.0f));
+    entry.defaultDistance = get<float>(g_entry, 0x18), entry.offScreenMaxIgnore = get<float>(g_entry, 0x24), entry.defaultBonus = get<float>(g_entry, 0x78);
+    // The pivot at the frame's position or near it; the targets round the frustum's edges, 1 m lower than the points fitted.
+    const msm2::Mat4& a = g_frame;
+    const Vec3 pivot = r.chance(80) ? Vec3{a.r[3].x, a.r[3].y, a.r[3].z} : Vec3{a.r[3].x + f(2.0f), a.r[3].y + f(2.0f), a.r[3].z + f(2.0f)};
+    std::memcpy(m + kPivot, &pivot, 12);
+    const uint32_t targets = r.chance(10) ? 0 : r.chance(90) ? uint32_t(1 + r.next() % 12) : uint32_t(r.next() % 70);
+    const bool edge = r.chance(6);  // targets at exactly EnemyOffScreenMaxIgnoreDist (8 m) of a pivot of whole numbers
+    const Vec3 at = edge ? Vec3{float(int(r.next() % 9) - 4), float(int(r.next() % 9)), float(int(r.next() % 9) - 4)} : pivot;
+    if (edge) put<float>(g_entry, 0x24, 8.0f), entry.offScreenMaxIgnore = 8.0f;
+    for (uint32_t t = 0; t < 70; t++) {  // 0x998350 does not cap the count: past 32 it reads the source list and the words behind as places
+      Vec3 p = RandomPoint(special);
+      p.y -= 1.0f;
+      if (edge) {
+        const float reach = r.chance(70) ? 8.0f : Pick({7.999999f, 8.000001f});
+        const int axis = int(r.next() % 3);
+        p = {at.x + (axis == 0 ? reach : 0.0f) * (r.chance(50) ? 1.0f : -1.0f), at.y - 1.0f + (axis == 1 ? reach : 0.0f) * (r.chance(50) ? 1.0f : -1.0f), at.z + (axis == 2 ? reach : 0.0f) * (r.chance(50) ? 1.0f : -1.0f)};
+      }
+      std::memcpy(m + kTargets + 0x24 * size_t(t) + 0xc, &p, 12);
+    }
+    put<uint32_t>(m, kTargetCount, edge ? uint32_t(1 + r.next() % 3) : targets);
+    std::memcpy(m + kPivot, &at, 12);
+    m[kCloseMode] = uint8_t(r.chance(50) ? 0 : r.chance(85) ? 1 : r.next());
+    *g_clock = r.uni(0.0f, 4000.0f);
+    FitIn in;
+    in.entry = held ? &entry : nullptr, in.now = *g_clock;
+    in.frustum = FramingFrustum(get<float>(g_camera[0], 0x74), get<float>(g_viewport, 0x41c), reinterpret_cast<const float*>(g_config + 0x198));
+    std::memcpy(g_mover[1], m, kMoverSize);
+    uint8_t rulesBefore[sizeof g_rules];
+    std::memcpy(rulesBefore, g_rules, sizeof g_rules);
+    oFit(m);
+    FitStubs world;
+    const FitOut out = ZoomFit(g_mover[1], in, world);
+    if (out.ran) put<uint64_t>(g_mover[1], kZoomSpeed, reinterpret_cast<uint64_t>(out.speedList < 0 ? g_entry + 0x58 : g_rules[out.speedList][out.speedIndex] + 0x40));
+    for (int l = 0; l < 3 && out.ran; l++)  // the rules' DebugState, and nothing else of the rules
+      for (size_t q = 0; q < out.state[l].size(); q++) put<uint32_t>(rulesBefore + (g_rules[l][q] - g_rules[0][0]), 0x68, out.state[l][q]);
+    fitDefault += out.ran && get<float>(m, kRuleFit) != -1.0f, fitClose += out.ran && m[kCloseMode] != 0, fitRuleSpeed += out.speedList >= 0;
+    fitTargets += out.ran ? int(get<uint32_t>(m, kTargetCount)) : 0, fitEdges += out.ran && edge;
+    if (out.ran) {
+      float last = -1.0f;
+      for (const auto& l : g_log[1])
+        if (l.id == kLAct && Z.writes[int(l.v[0])][int(l.v[1])]) last = Z.fits[int(l.v[0])][int(l.v[1])];
+      const float base = last >= 0.0f ? last : entry.defaultDistance;
+      fitGrown += get<float>(m, kFitDistance) > base, fitNear += get<float>(m, kFitDistance) == base;
+    }
+    k.eq_u32(SameLogs(), 1, "0x998350 calls of the conditions and the actions", uint64_t(i));
+    k.eq_bytes({rulesBefore, sizeof rulesBefore}, {reinterpret_cast<const uint8_t*>(g_rules), sizeof g_rules}, "0x998350 rules", uint64_t(i));
+    k.eq_bytes({g_mover[1], kMoverSize}, {m, kMoverSize}, "0x998350 mover", uint64_t(i));
+    if (g_err) std::fprintf(stderr, "case %d: stub check at line %d\n", i, g_errLine);
+    k.eq_u32(uint32_t(g_err), 0, "stub argument checks", uint64_t(i));
+    g_err = 0;
+  }
+  std::fprintf(stderr, "%d cases of the zoom-to-fit rules: %d of 0x994b50 on its own (not 0 in %d), 0x998350 without an entry %d, a default rule gave +0x1088 in %d, the close mode on after in %d, a rule's speed in %d, %d targets (%d cases with targets at the reach's edge), the fit distance above the rules' in %d and the rules' own in %d\n",
+               fitCases, fitDirect, fitBehind, fitNoEntry, fitDefault, fitClose, fitRuleSpeed, fitTargets, fitEdges, fitGrown, fitNear);
   std::fprintf(stderr, "%d cases: %d 0x9945e0, %d 0x9941f0 (the point behind 0/1/2/3/more planes %d/%d/%d/%d/%d), %d 0x993100 (%d points, the pivot moved in %d)\n", n, counts[1], counts[2], behind[0],
                behind[1], behind[2], behind[3], behind[4], counts[3], points, pivotsMoved);
   std::fprintf(stderr, "%d cases of 0x996a50: %d without a speed, %d with the boom modified (hysteresis skipped), %d took a change, %d arrived, direction after -1/0/1 %d/%d/%d; the blended distance taken %d, the held copy eased %d\n",

@@ -50,6 +50,41 @@ inline msm2::combatcam::Config LoadCombatCameraConfig(const msm2::assets::Archiv
     return c;
 }
 
+// The ZoomToFitEnemies entries' own numbers and their rules' flags for msm2::combatcam::ZoomFit, in the config's order (the indices of Config::zoom). The
+// rules' conditions and actions are not loaded: they are not ported. A rule's fields the asset leaves out are taken as 0 (the rule container's SetDefaults
+// is not read; no rule of the install sets OverrideMaxBonusDistIfNoOnScreenEnemies).
+inline std::vector<msm2::combatcam::FitEntry> LoadCombatCameraFitEntries(const msm2::assets::Archives& archives, const char* path = "configs/camera/camera_standard_combat.config") {
+    using msm2::assets::ConfigNode;
+    namespace cc = msm2::combatcam;
+    const auto config = msm2::assets::LoadConfig(archives, path);
+    const auto number = [](const ConfigNode& n, const char* name, float* out) {
+        if (const ConfigNode* f = n.find(name)) *out = f->f32();
+    };
+    const auto flag = [](const ConfigNode& n, const char* name) {
+        const ConfigNode* f = n.find(name);
+        return f && f->number != 0;
+    };
+    std::vector<cc::FitEntry> entries;
+    if (const ConfigNode* list = config.content.find("ZoomToFitEnemiesEntries"))
+        for (const ConfigNode& e : list->items) {
+            cc::FitEntry f;
+            number(e, "DefaultDistance", &f.defaultDistance), number(e, "EnemyOffScreenMaxIgnoreDist", &f.offScreenMaxIgnore);
+            number(e, "DefaultMaxBonusDistIfNoOnScreenEnemies", &f.defaultBonus);
+            int l = 0;
+            for (const char* rules : {"DefaultModeRules", "CloseModeRules", "AlwaysEnforcedRules"}) {
+                if (const ConfigNode* r = e.find(rules))
+                    for (const ConfigNode& rule : r->items) {
+                        cc::FitRule fr{flag(rule, "OverrideSpeed"), flag(rule, "OverrideMaxBonusDistIfNoOnScreenEnemies"), 0.0f};
+                        number(rule, "MaxBonusDistIfNoOnScreenEnemies", &fr.bonus);
+                        f.rules[l].push_back(fr);
+                    }
+                ++l;
+            }
+            entries.push_back(f);
+        }
+    return entries;
+}
+
 // A CombatCameraContext (0x320 bytes, the class's layout) from its node of the install: the class defaults (SetDefaults is vf10: the context's
 // 0x1eda590, BasePivot's 0x1eda800 with the offset's 0x1edc6b0, CollisionSource's 0x1edaaf0, BoomMod's 0x1edaa50, FOV's 0x1edac00,
 // BaseCameraDistance's 0x1eda7c0, PitchLimits' 0x1edb180, DynamicPitch's 0x1edabc0, ZoomToFitEnemiesByName's 0x1edb210), then the fields the node

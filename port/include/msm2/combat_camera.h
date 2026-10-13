@@ -1,7 +1,8 @@
 // Camera2::CombatCameraMover (vtable 0x5380020, ClassInfo 0xae73370, 0x1130 bytes: a FollowCameraMover with its own words from +0x3d8), the mover that
 // frames MSM2's fights on the camera manager's second camera actor (docs/re/combat-camera.md). The functions work on the mover's image by offset, as the
 // hit effects port does on its component; what a function reads outside the mover comes in a struct. Ported so far: the distance step, the zoom entry pick,
-// vf20, the framing push, the solve vf23, vf13's three steps (the framing targets, the pivot, the collision source), the frame points.
+// vf20, the framing push, the solve vf23, vf13's three steps (the framing targets, the pivot, the collision source), the frame points, the zoom-to-fit
+// rules' frame (its conditions and actions are still the caller's).
 #pragma once
 #include <cstddef>
 #include <cstdint>
@@ -296,5 +297,50 @@ void FramePointsOf(uint8_t* mover, const Vec3& at, float weight, bool single, co
 // 0x997470(mover, actor, joints) (the enter, the job 0x991370 and 0x997170): the frame points cleared and set from the actor at weight 1; single
 // while the distance is below 4 or the actor has no component 0xb244ea0.
 void FramePoints(uint8_t* mover, const PointsIn& in);
+
+// ---- the zoom-to-fit rules (0x998350) ---------------------------------------------------------------------------------------------------------
+// The mover's ClassInfo 0xae73370 has three batch functions beside the vtable; +0x20 0x9912d0(movers, count) calls 0x998350 for every mover whose
+// byte +0x25 has bit 0 set and bit 1 clear. 0x998350 is the only writer of the fit distance +0x554 after the constructor.
+constexpr size_t kRuleFit = 0x1088,        // f32: the distance the first DefaultModeRules rule that applies gave, -1 without one
+                 kCloseMode = 0x1090,      // u8: a CloseModeRules rule applies
+                 kCloseModeStart = 0x1098, // f64: the game clock when the close mode last began
+                 kCloseModeEnd = 0x10a0;   // f64: and when it last ended
+struct FitRule {               // ZoomToFitRuleContainer (0x78 bytes): the fields 0x998350 reads itself
+  bool overrideSpeed = false;  // +0x38 OverrideSpeed: the rule's ZoomSpeed +0x40 replaces the entry's DefaultZoomSpeed
+  bool overrideBonus = false;  // +0x60 OverrideMaxBonusDistIfNoOnScreenEnemies
+  float bonus = 0;             // +0x64 MaxBonusDistIfNoOnScreenEnemies
+};
+struct FitEntry {                     // ZoomToFitEnemies (0x88): defaults vf10 0x1ecaa60
+  float defaultDistance = 4.0f;       // +0x18 DefaultDistance
+  float offScreenMaxIgnore = 20.0f;   // +0x24 EnemyOffScreenMaxIgnoreDist
+  float defaultBonus = 3.0f;          // +0x78 DefaultMaxBonusDistIfNoOnScreenEnemies
+  std::vector<FitRule> rules[3];      // +0x28 DefaultModeRules, +0x38 CloseModeRules, +0x48 AlwaysEnforcedRules
+};
+struct FitWorld {
+  virtual ~FitWorld() = default;
+  // 0x996760(mover, rule, node): every condition of the rule holds (0x995bf0 for each: not ported).
+  virtual bool Applies(int list, int index) = 0;
+  // 0x993500(mover, &fit, rule, node): the rule's action on the fit distance (not ported); its answer gates the rule's speed and +0x1088.
+  virtual bool Act(int list, int index, float& fit) = 0;
+};
+struct FitIn {
+  const FitEntry* entry = nullptr;  // [mover +0x540]; null: nothing runs
+  double now = 0;                   // the game clock 0xc10e6e0
+  Frustum frustum{};                // 0x994f50 (FramingFrustum of the camera's lens)
+};
+struct FitOut {
+  int speedList = -1, speedIndex = -1;  // the rule whose ZoomSpeed the mover's +0x548 points at; -1: the entry's DefaultZoomSpeed (entry +0x58)
+  std::vector<uint32_t> state[3];       // each rule's DebugState +0x68: 0 not asked, 1 applies, 2 does not
+  bool ran = false;
+};
+// 0x994b50(planes, point, direction): how far back along the direction the planes' apex has to go for the point to be inside: the largest of
+// -(n . p + w) / (n . direction) over the planes the point is behind, at least 0. The far plane (the second) is not used.
+float PlaneFit(const Vec4 planes[6], const Vec3& point, const Vec3& direction);
+// 0x998350(mover): the first DefaultModeRules rule that applies acts (and gives +0x1088), then the first CloseModeRules rule (the close mode's byte
+// and clocks), then every AlwaysEnforcedRules rule; a fit distance below 0 becomes DefaultDistance. Then the bonus: every framing target (+0x580, its
+// place 1 m up) within EnemyOffScreenMaxIgnoreDist of the pivot +0xfbc asks how far the framing frustum (the frame matrix +0x1018 at the pivot) has
+// to back up to hold it; the nearest such distance above the fit distance is taken, by at most the rule's (the close rule's, else the default
+// rule's) or the entry's MaxBonusDistIfNoOnScreenEnemies. Writes +0x554; the caller stores the speed's address at +0x548.
+FitOut ZoomFit(uint8_t* mover, const FitIn& in, FitWorld& world);
 
 }  // namespace msm2::combatcam
