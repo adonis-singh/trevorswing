@@ -237,6 +237,33 @@ void Scenario(const char* const* argv) {
         }
         g_focusFull = false;
     }
+    // 8. A finisher with two impacts (Kill_v11: a kick, then the killing kick): the sounds of the first are a hit's, the last one's a kill's.
+    for (const int count : {1, 2}) {
+        Rig r(argv);
+        r.fillBars(3);
+        r.hero.impactData = {{0xb2dda91f, msm2::wam::Crc32Name("kImpact_Heavy")}};
+        r.hero.impactCount = count;
+        r.hero.clipOn = true;
+        r.hero.clip.rate = 1.0f;
+        r.hero.clip.duration = FakeHero::kDuration;
+        r.hero.clip.phase = 0.0f;
+        const Pick p = Press(r, kY | kB, 12);
+        takeImpactSounds();
+        const bool started = p.found && r.wam.start(p.move, 0);
+        Check(started, "a finisher with " + std::to_string(count) + " impact(s) starts");
+        std::vector<bool> dead;
+        for (int f = 0; started && f < 130; ++f) {
+            r.hero.clip.phase = (float(f) * kDt) / FakeHero::kDuration;
+            r.frame(0);
+            for (const ImpactSound& s : takeImpactSounds()) dead.push_back(s.dead);
+        }
+        Check(int(dead.size()) == count, std::to_string(dead.size()) + " impact sound(s) for " + std::to_string(count) + " impact(s)");
+        if (int(dead.size()) == count) {
+            bool early = false;
+            for (int i = 0; i + 1 < count; ++i) early |= dead[size_t(i)];
+            Check(!early && dead.back(), count == 1 ? "the only impact kills" : "the first impact does not kill, the last does");
+        }
+    }
 }
 
 }  // namespace

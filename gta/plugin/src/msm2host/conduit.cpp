@@ -321,22 +321,34 @@ ConduitResponse Conduits::build(const Response& r, const ConduitEvent& e) const 
     return out;
 }
 
+// MSM2's filter walk (0x29cd590, its bytecode interpreter): "Unresponded" is by kind of response. Each response kind (kSound, kWWise) that a filter answered with is
+// taken off the kinds the later filters may use (v519 &= ~v517 when an Unresponded filter ends, v517 = the kinds responded: case 41 kWWise and 42 kSound), and a
+// filter runs while one of its kinds is still allowed. So hero_aud_shared_spiderhero's HeroActiveFinisherCompleteEvent (a state only) does not hide the sound
+// of hero_aud_shared's filter (Finisher_Stop, seen in the takes), and a visual-only filter does not end the walk (dev/rbaudio-1). Which responses of a later filter
+// run when only some of its kinds are allowed is not read: the host runs those of the allowed kinds.
 void Conduits::respond(const ConduitEvent& e, double now, std::vector<ConduitResponse>& out) {
+    constexpr uint32_t kSound = 1, kWWise = 2;
+    const auto kindOf = [](const Response& r) { return r.type == ConduitResponse::Type::Sound ? kSound : kWWise; };
+    uint32_t allowed = kSound | kWWise;
     for (Conduit& c : conduits_) {
         const auto it = c.events.find(e.cls);
         if (it == c.events.end()) continue;
         for (Filter& f : it->second) {
             if (now - f.lastFired < f.cooldown) continue;
-            bool pass = true;
-            for (const Selector& s : f.selectors) pass = pass && holds(s, e);
-            if (!pass) continue;
-            bool responded = false;
+            uint32_t kinds = 0;
             for (const Response& r : f.responses)
-                if (r.audible) out.push_back(build(r, e)), responded = true;
-            // A filter with only visual responses (VFX, decals) does not end the walk: dev/rbaudio-1's WebProjectileHitEvent runs "web projectile hit generic" (Unresponded,
-            // VFX and a decal) and still sounds WPN_gdgt_webShooter_bullet_impact from the filter after it.
-            if (responded) f.lastFired = now;
-            if (responded && f.stopWhenResponded) return;
+                if (r.audible) kinds |= kindOf(r);
+            if (!(kinds & allowed)) continue;
+            bool pass = true;
+            for (Selector& s : f.selectors) pass = pass && holds(s, e);
+            if (!pass) continue;
+            uint32_t used = 0;
+            for (const Response& r : f.responses)
+                if (r.audible && (kindOf(r) & allowed)) out.push_back(build(r, e)), used |= kindOf(r);
+            // A filter with only visual responses (VFX, decals) answers nothing: it does not end the walk.
+            if (used) f.lastFired = now;
+            if (f.stopWhenResponded) allowed &= ~used;
+            if (!allowed) return;
         }
     }
 }

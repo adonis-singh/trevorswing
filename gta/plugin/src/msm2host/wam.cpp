@@ -496,6 +496,9 @@ void HostWam::impactSound(uint32_t i) {
     // frame the snapshot still says alive. The move's packet for this ped kills it by DamageIncoming's rule (every hit under the one-hit rule).
     bool dead = ped->dead;
     for (const WamHit& h : moveHits_) dead = dead || (h.ped == ped->entity && (g_oneHit || ped->health - h.packet.amount <= kPedDeadHealth));
+    // A finisher with several impacts kills at its last (Kill_v11: kick, then the killing kick; in dev/finb-2, -7, -9, -11 the first impact's sounds are the
+    // plain kick's, Dmg_Med + HAP_Hero_melee_impact_kick + CHR_HERO_melee_impact_kick, and the killing set comes 2.6 s later): the earlier ones sound as hits.
+    if (m && (m->selector & msm2::melee::kActiveFinisher) && i + 1 < events.size()) dead = false;
     ImpactSound s{ped->entity, {ped->m.r[3].x, ped->m.r[3].y, ped->m.r[3].z}, dead, data, !(c[0x1189] & 8), 0, m && (m->selector & msm2::melee::kActiveFinisher)};
     if (s.comboDepthSet) {
         s.comboDepth = m && m->def[0x1d8] == 0 ? float(Get<int32_t>(m->def, 0x1dc)) : 0.0f;

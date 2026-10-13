@@ -237,13 +237,22 @@ struct HostWebShooter::Impl {
     alignas(16) tsc::HeroManager heroTime{};
     tsc::AirAssist airAssist{};
     alignas(16) tsc::Match match{};
-    bool matchLive = false;
+    bool matchLive = false, watchStarted = false;
     float actorRequested = 1.0f, actorScale = 1.0f;
     FinisherFeel* feel = nullptr;
     void resetHeroTime() {
         const int32_t channel = heroTime.at<int32_t>(tsc::HeroManager::kChannel);
         if (feel && channel >= 0) feel->channelClear(uint32_t(channel));  // a slow motion cut off: its channel back at 1
+        // The channel watcher's memory (0x11009b0, +0x13c .. +0x21c) outlives a reset: a channel still slowed announced its fall already. STAND-IN: its first
+        // state (the constructor's, not read) is every channel's scale 1.0 with no announcement, the state of a system at rest.
+        constexpr size_t kWatch = tsc::kWatchBase, kWatchEnd = kWatch + 8 * tsc::kChannels;
+        uint8_t watch[kWatchEnd - kWatch];
+        std::memcpy(watch, heroTime.b + kWatch, sizeof watch);
         std::memset(heroTime.b, 0, sizeof heroTime.b);
+        if (watchStarted) std::memcpy(heroTime.b + kWatch, watch, sizeof watch);
+        else
+            for (int c = 0; c < tsc::kChannels; ++c) heroTime.at<float>(kWatch + 8 * size_t(c)) = 1.0f;
+        watchStarted = true;
         heroTime.at<int32_t>(tsc::HeroManager::kChannel) = -1;
         airAssist = {};
         matchLive = false;
@@ -1828,8 +1837,15 @@ void HostWebShooter::drop() {
 void HostWebShooter::heroTimeScale(float heroDt, float worldDt, FinisherFeel& feel) {
     Impl& m = *m_;
     m.feel = &feel;
+    if (!m.watchStarted) m.resetHeroTime();  // the manager's first state (reset() has not necessarily run)
     Impl::HeroTimeEnv e(m, worldDt);
     tsc::HeroUpdate(m.heroTime, feel.system(), heroDt, e);
+    // The hero cache's pass 0xf081c0 then runs the manager's channel watcher 0x11009b0: a channel's fall or rise is an event to the hero (the takedown's time
+    // scale sounds, hero_aud_shared). The scales are the last resolve's.
+    struct Announce final : tsc::ChannelEnv {
+        void Post(uint32_t hash, uint32_t channel) override { std::memcpy(sendActorEvent(hash) + 0x138, &channel, 4); }
+    } announce;
+    tsc::HeroChannelEvents(m.heroTime, feel.system(), announce);
 }
 
 void HostWebShooter::heroTimeScaleMatch(float heroDt, float global) {

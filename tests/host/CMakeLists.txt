@@ -347,6 +347,13 @@ target_include_directories(impact_sound_host PRIVATE ${MSM2HOST})
 target_link_libraries(impact_sound_host PRIVATE msm2port)
 add_test(NAME impact_sound_host COMMAND impact_sound_host $ENV{HOME}/Games/MSM2)
 
+# The Conduits' answers to a finisher's messages (Finisher_Start / _Stop, the time scale's takedown sound, HAP_UI_FinisherAvailibility, CHR_ENM_IsFinisherTarget_On / _Off;
+# docs/log/claude-finsound.md). Needs the MSM2 install.
+add_executable(finisher_sound_host finisher_sound_host.cpp ${MSM2HOST}/conduit.cpp)
+target_include_directories(finisher_sound_host PRIVATE ${MSM2HOST})
+target_link_libraries(finisher_sound_host PRIVATE msm2port)
+add_test(NAME finisher_sound_host COMMAND finisher_sound_host $ENV{HOME}/Games/MSM2)
+
 # Replay of CombatCameraHitEffects (port/melee/hit_effects.cpp) on the take dev/hitfx-1: the start, the sample, the update and the camera's turn from each call's
 # component image, compared byte for byte (docs/re/hit-effects.md section 10). Needs the install and the take.
 add_executable(hit_effects_replay hit_effects_replay.cpp)
