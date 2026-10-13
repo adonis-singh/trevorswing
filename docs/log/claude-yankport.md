@@ -3399,3 +3399,359 @@ A Sonnet 5.5 round, ports only (nothing of the wall state is hosted). Three comm
   stands as written: for a standing bot's step and facing the oracle is the only check.
 - Not done, as the round says: phase 1 0x895380 and 0x891f90 (still WallFlopEnv::Hold and ::Settle). Next for this branch after the
   user's clip notes: those two, then hosting the wall state in place of the ragdoll throw.
+
+## Round thirty (Sonnet): BotStateWallFlop's Settle (0x891f90) and Hold (0x895380)
+
+### 1. 0x891f90, the Settle (WallFlopSettle) [read: re/disasm.py 0x891f90, 243 lines, with 0x28cba80 and 0x3f8060; run: port/bot/wall_flop.cpp, tests/bot/wallflop_oracle.cpp]
+- What it makes the enemy do: after every phase of the wall flop (carried, on the wall, coming off) it lifts the bot's capsule and probe "feet" in the mover manager by what is left of the lift the manager had when the
+  state began, less how far the clip's root has moved along its own up axis (0.02 m of it is free); the effect is that the bot's collision shape does not sink into the ground while the clip plays. It writes no field of the state. [read]
+- The steps' list: docs/re/enemy-react.md "Round thirty", the Settle's 8 steps. Env calls (each one-line commented with its address in port/include/msm2/bot_react.h): AnimPose 0x28cba80 (the clip's root pose and start pose), FeetBlend 0x3f8060 (the manager's radius and
+  capsule feet), ProbeFeet 0x350d2f0. REAL in the oracle: the Settle itself on the exe side, 0x31297d0 (RotateVector), 0x32e9030. STUBS: 0x28cba80 (answers the case's 0x40-byte pose), 0x3f8060 and 0x350d2f0 (log their arguments: the radius or rate,
+  the three floats, the constants -1.0, 0.05, 0.05, world, b1).
+- The Update's Env::Settle and Env::Hold are deleted (header, port, oracle stubs 0x895380 / 0x891f90 / the velocity "marks" for them, the replay's copy-the-recorded-state Settle).
+- Oracle: 1,000,000 cases on a state of its own and one in every Update of the 1,000,000 (all phases): pose 2,000,000 calls, lift above 0 in 825,176 of the own cases. Cases at the thresholds: the start pose's translation z (the up axis' test, > 0) at 0, -0, the smallest
+  floats of both signs and NaN; quaternions: the identity (with the signs of zero), unit, arbitrary with NaN, and the "vanishing" ones: q1 scaled so that |q1 q0|^2 is near 1e15^(1/2) (the squared length of the rotated up axis near 1e-15, +-3e-6 relative, so
+  that the compare m2 < 1e-15 meets the constant and its neighbours); the length against 0.02 (the identity case with translation z at 0.02 and its neighbours); the lift (+0x1e0) at 0, negative, NaN; the actor's scale 1, random, NaN or negative, or no transform. [run]
+  **A hole found by the mutants and closed**: my first generator made the rotated up axis vanish with q1 = (1, 1, 0, h), which is wrong (the matrix of a non-unit quaternion is homogeneous, row 2 has the squared length |q|^4 and vanishes only for q = 0): six mutants
+  of the "tiny" branch (< to <=, the constant +-1 ulp, each of the three components of the (v, 0, 0) answer) survived 300,000 cases; after the fix (commit 9d8825cb6) they are caught (475, 475, 990, 54,907, 54,907, 54,907 mismatching checks of 21,100,002). [run]
+
+### 2. 0x895380, the Hold (WallFlopHold) [read: re/disasm.py -a 0x895380, 538 lines in 9 chunks, with 0x342a180, 0x35206b0, 0x351fc80, 0x2b7f7d0, 0x354cbb0, 0x2b843d0, 0x38a3d0; run: same files]
+- What it makes the enemy do: while the bot is pinned on the wall (phase 1) its step each frame is the clip's own root motion (turned by the bot's matrix) blended with the velocity it had; while the clip's time is past +0x1dc it
+  also keeps a contact object (a sensor of radius 0.7 made from the bot's physics body) on the wall and moves toward the contact's point at the speed that brings it there by +0x1d8; once its step covers the way it gives the contact up
+  (+0x1dc = -1), and goes to the centre of the contact's triangle; vf21 then moves the bot with that step and a facing (the actor's forward turned by the clip's root rotation). It also sets the mover's flag word (+0x154 |= 0x1800) when the clip reaches +0x1d0. [read]
+- The steps' list: docs/re/enemy-react.md "Round thirty", the Hold's 7 steps (5 sub-steps in the contact part). Env calls added (all with their addresses in bot_react.h): Paused 0x342a180, MoveDataSet 0x35206b0, MoveDataClear 0x351fc80, ContactFree 0x2b7f7d0, ContactBody 0x354cbb0,
+  ContactCreate 0x2b7e610, ContactMatrix 0x2b843d0, ContactTriangle 0x2b7ace0. Ported inline (pure): 0x425ee0 (FrameRoot, round twenty-nine), 0x38a3d0 (Norm), 0x3117860 (InverseAffine), 0x404400 (Position), 0x31297d0, 0x32e90c0, and the mover's vf17: the recorded mover's vtable is
+  0x83cb718 (MoverStandard), slot 17 is 0x350f180, a six-instruction leaf that copies the published surface normal (mover +0x2f8 .. +0x300) to the caller's buffer, so the port reads those floats (a first version had it as an Env call; deleted in commit 058fc72d6). [read, and the vtable from the take: run]
+- REAL in the oracle (exe side): the Hold itself, 0x425ee0, 0x38a3d0, 0x3117860, 0x404400 (with the default-position patch of round twenty-nine), 0x31297d0, 0x32e90c0, 0x350f180. STUBS (log their arguments, same answers both sides): 0x342a180, 0x35206b0, 0x351fc80, 0x2b7f7d0, 0x354cbb0, 0x2b7e610
+  (also checks that the name string it is given is "BotStateWallFlop::UpdateWallContact"), 0x2b843d0 and 0x2b7ace0; the mover's vf17 is the real 0x350f180 in a vtable of the case's mover, over the case's mover bytes (+0x2f8 .. +0x300 a unit vector, mostly).
+- Oracle: 1,000,000 cases on a state of its own (carry's world + the Hold's) plus every phase-1 Update of the 1,000,000 (170,447): paused 1,170,447, move data set 66,949 / cleared 157,404, contact freed 379,245 / made 222,701, matrix 307,846,
+  triangle 36,800, bit 0x80 set 223,550, contact given up (+0x1dc = -1) 189,269, velocity still 500,759 (exe side calls). Thresholds: a window +0x1cc .. +0x1d0 of exactly 1e-4 and its neighbours (c a multiple of 2^-37 so that e - c is exact), the layer time at c, e, +0x1dc and their
+  neighbours, +0x1dc at 0, -0, the smallest floats of both signs, -1, NaN and the times, +0x1d8 - +0x1dc at 1e-10 and its neighbours (+0x1dc zero), the wall's normal zero (un = 0), an "all at 0" geometry (the contact point, the actor, the triangle and the up direction at 0, +0x1d8 = +0x1dc:
+  the ties s = len = len3 = 0 of `s >= len` and `len3 > s`) and a geometry with the triangle's centre 0.07 m off (the cap's neighbours). Not covered: a null mover or null anim (the exe faults); partially NaN vectors into the unit-vector idiom (see mutant H91). [run]
+
+### 3. Mutants [run; port/bot/wall_flop.cpp, 1,000,000 cases each (21,100,002 checks), the one change, `ninja bot_wallflop_oracle`, the oracle through tools/capped.sh, the file restored; detached unit, output read per mutant]
+254 hand mutants (S = Settle, H = Hold, incl. the unit-vector idiom UnitLen): one per compare, branch, constant (and its two one-ulp neighbours), written field and Env argument. **243 caught by mismatches, 1 by a crash (H45: the mover read from the wrong cache slot is null), 10 survived**; all 10 explained, none a hole:
+- S05, S06 (the point's x and y sign): D[0], D[1] are +-0, so px and py only multiply zeros; + or - changes nothing but the sign of a zero, and a non-finite px gives a NaN dot either way. Equivalent. [read]
+- S38, S39, S40: D.D is always exactly 1 (D is one of two constant vectors), so `1e-15 < |D.D|` always holds, dot / 1 is dot, and the else branch is dead. Equivalent. [read]
+- S41 (along.y not scaled by s): D[1] is +-0; the difference is a zero's sign, which len (abs and squares) never shows, or NaN, which then is in z as well. Equivalent. [read]
+- S46, S48 (len's max order of y and z; 0 <= big): they only turn len between NaN and 0 (or NaN into 0), and the only use of len is Max(len - 0.02, 0), which is 0 for both. Equivalent. [read]
+- H91 (the unit idiom's max order of z and y): differs only for a vector with exactly one NaN component beside a zero component; every vector the idiom is given comes out of the flatten (a dot product with all three components: NaN reaches all) or is Q - pos with the first flatten's pos finite, so a one-NaN vector is not reachable. Equivalent on reachable data, not provable by the oracle. [read]
+- H139 (the position not re-read before u3): 0x404400 is pure, the same values. Equivalent. [read]
+One hole the mutants found in my oracle, closed before this table (section 1): the Settle's "tiny" branch was never reached by the first generator; the 6 mutants now caught (475 .. 54,907 mismatching checks).
+
+| mutant | mismatching checks of 21,100,002 |
+|---|---|
+| S01 start-pose z compare > to >= | 448,231 |
+| S02 up axis z of the down axis -1 to 1 | 1,091,799 |
+| S03 up axis x of the down axis -0 to 0 | 364,652 |
+| S04 up axis y of the down axis -0 to 0 | 353,321 |
+| S05 point x: + to - | 0 |
+| S06 point y: + to - | 0 |
+| S07 point z: + to - | 559,324 |
+| S08 point rotated by the pose's rotation, not the start pose's | 697,625 |
+| S09 point reads translation 0x14 -> 0x34 | 516,047 |
+| S10 X: -(b*g) to + | 813,057 |
+| S11 X: +(c*f) to - | 818,594 |
+| S12 X: (a*h)+(d*e) to - | 929,986 |
+| S13 Yp: (g*a)+(f*d) to - | 924,128 |
+| S14 Yp: +(b*h) to - | 884,466 |
+| S15 ce = c*e to c*f | 899,379 |
+| S16 Z: (g*d)-(f*a) to + | 841,537 |
+| S17 Z: +(b*e) to - | 861,454 |
+| S18 Z: +(c*h) to - | 884,609 |
+| S19 W: (h*d)-(a*e) to + | 815,689 |
+| S20 W: -(f*b) to + | 796,279 |
+| S21 W: -(c*g) to + | 796,584 |
+| S22 nx = Neg(X) to X | 1,319,071 |
+| S23 ny = ce - Yp to Yp - ce | 1,315,638 |
+| S24 nz = Neg(Z) to Z | 1,502,022 |
+| S25 norm: W*W dropped | 1,092,945 |
+| S26 norm: nz*nz dropped | 646,495 |
+| S27 norm: ny*ny dropped | 646,419 |
+| S28 norm: nx*nx dropped | 682,155 |
+| S29 norm: grouping ((W2+nz2)+ny2)+nx2 | 95,613 |
+| S30 qi.x without inv | 588,756 |
+| S31 qi.y without inv | 564,586 |
+| S32 qi.z without inv | 561,449 |
+| S33 qi.w without inv | 562,334 |
+| S34 qi.w negated | 1,375,398 |
+| S35 dot drops D2*pz | 1,035,536 |
+| S36 dot drops D1*py | 3,249 |
+| S37 dot drops D0*px | 3,246 |
+| S38 n2 threshold < to <= | 0 |
+| S39 s without division | 0 |
+| S40 s else branch dot | 0 |
+| S41 along y not scaled by s | 0 |
+| S42 along turned by the pose's inverse not qi: uses the conjugate | 266,479 |
+| S43 scale x dropped | 138,752 |
+| S44 scale y dropped | 138,650 |
+| S45 scale z dropped | 160,785 |
+| S46 len big: y and z swapped (NaN order) | 0 |
+| S47 len big: wx dropped | 49,809 |
+| S48 len: 0 < big to 0 <= big | 0 |
+| S49 len: z^2 dropped | 533,550 |
+| S50 len: x^2 dropped | 459,104 |
+| S51 len: times big dropped | 792,373 |
+| S52 len: k = 1/big to 1/len | 566,554 |
+| S53 lift: -0.02 to +0.02 | 505,024 |
+| S54 lift: 0.02 constant +1ulp | 22,464 |
+| S55 lift: 0.02 constant -1ulp | 15,755 |
+| S56 lift: inner clamp Mx(..,0) dropped | 26,464 |
+| S57 lift: lift - m to lift + m | 1,035,536 |
+| S58 lift: outer clamp dropped | 925,396 |
+| S59 lift: 0.8 constant +1ulp | 563,829 |
+| S60 lift: 0.8 constant -1ulp | 593,808 |
+| S61 lift: Mn to Mx | 1,709,650 |
+| S62 lift: cap dropped | 690,869 |
+| S63 lift read from 0x1e4 | 1,983,009 |
+| S64 E uses fixed up | 1,091,799 |
+| S65 m2 drops z^2 | 1,051,233 |
+| S66 m2 drops y^2 | 607,301 |
+| S67 k = v / sqrt(m2) to v *  | 466,294 |
+| S68 tiny: < to <= | 475 |
+| S69 tiny constant +1ulp | 475 |
+| S70 tiny constant -1ulp | 990 |
+| S71 L.x tiny branch: v to 0 | 54,907 |
+| S72 L.y tiny branch 0 to v | 54,907 |
+| S73 L.z tiny branch 0 to v | 54,907 |
+| S74 L.x not tiny: E.x*k to E.y*k | 1,153,670 |
+| S75 FeetBlend radius = v | 1,709,650 |
+| S76 FeetBlend rate -1 to 1 | 2,000,000 |
+| S77 FeetBlend first 0.05 +1ulp | 2,000,000 |
+| S78 FeetBlend second 0.05 +1ulp | 2,000,000 |
+| S79 ProbeFeet world false to true | 2,000,000 |
+| S80 ProbeFeet rate 20 to 19 | 1,058,207 |
+| S81 ProbeFeet b1 true to false | 2,000,000 |
+| H01 frame root block zeroed | 1,182,503 |
+| H02 matrix always the default | 1,042,199 |
+| H04 turned from row 1 | 1,130,234 |
+| H05 turned: rotation x/y swapped | 952,398 |
+| H06 facing not normalized | 1,124,256 |
+| H07 Rx: first + to - | 454,930 |
+| H08 Rx: second + to - | 447,702 |
+| H09 Ry: first + to - | 439,828 |
+| H10 Ry: second + to - | 440,086 |
+| H11 Rz: first + to - | 447,152 |
+| H12 Rz: second + to - | 454,694 |
+| H13 Rx uses r[0].y | 451,624 |
+| H14 Ry uses r[2].z | 445,296 |
+| H15 Rz uses r[1].y | 450,909 |
+| H16 vx reads 0x1a8 | 330,937 |
+| H17 vy reads 0x1ac | 328,170 |
+| H18 vz reads 0x1a4 | 330,551 |
+| H19 vx without dt | 345,854 |
+| H20 share: flag bit 0 to bit 1 | 240,320 |
+| H21 share for a standing bot 1 to 0.5 | 377,611 |
+| H22 span > to >= | 16,624 |
+| H23 span constant +1ulp | 16,553 |
+| H24 span constant -1ulp | 16,624 |
+| H25 span without Abs | 57,051 |
+| H26 share: min dropped | 52,181 |
+| H27 share: max dropped | 92,893 |
+| H28 share: (t - c) to (c - t) | 212,910 |
+| H29 share: / span to / Abs(span) | 52,211 |
+| H30 share small window: t >= c to t > c | 12,131 |
+| H31 share small window: c < t to c <= t | 11,950 |
+| H32 share small window: half to 0.6 | 11,922 |
+| H33 share small window before c: 0 to 0.5 | 57,520 |
+| H34 share small window above c: 1 to 0.5 | 67,165 |
+| H35 A.x: +vx dropped | 564,365 |
+| H36 A.y: +vy dropped | 558,559 |
+| H37 A.z: +vz dropped | 563,627 |
+| H38 A.x: Rx - vx to Rx + vx | 421,273 |
+| H39 bit 7: t >= e to t > e | 84,773 |
+| H40 bit 7: >= 0 to > 0 | 3,975 |
+| H41 bit 7: dropped condition on bit | 244,974 |
+| H42 bit 7: /= 0x1800 to 0x1000 | 260,651 |
+| H43 bit 7: mover +0x154 to +0x150 | 261,403 |
+| H44 bit 7: flag 0x80 to 0x40 | 260,703 |
+| H45 bit 7: mover is [cache+0x108] | crash (exit 139) |
+| H46 paused not honoured | 218,857 |
+| H47 paused keeps the common end | 24,702 |
+| H48 paused: step not zeroed | 160,943 |
+| H49 Z >= 0 to Z > 0 | 204,482 |
+| H50 t > Z to t >= Z | 82,054 |
+| H51 Z >= 0 dropped | 141,968 |
+| H52 contact: kind 1 skip dropped | 28,652 |
+| H53 contact: 1f1 bit 1 skip dropped | 231,048 |
+| H54 contact: kind 1 to 2 | 28,655 |
+| H55 contact: kind 4 to 3 | 150,138 |
+| H56 contact: copy source +0x3c to +0x38 | 150,136 |
+| H57 contact: copy 16 to 12 bytes | 75,051 |
+| H58 contact: copy destination +0xd8 to +0xdc | 150,136 |
+| H59 contact: +0xe8 from 0x4c to 0x50 | 73,511 |
+| H60 contact: +0xec from 0x50 to 0x54 | 94,035 |
+| H61 contact: +0xf0 from 0x54 to 0x58 | 85,189 |
+| H62 contact: +0xf4 from 0x58 to 0x5c | 99,427 |
+| H63 contact: +0xe8 dropped | 75,054 |
+| H64 contact: bit 0 to bit 2 | 76,733 |
+| H65 contact: freed pointer not cleared | 17,800 |
+| H66 contact: ContactFree dropped | 168,521 |
+| H67 contact: create without the bit 1 check | 87,125 |
+| H68 contact: create even when skipped | 25,462 |
+| H69 contact: physics component at 0x100 | 323,162 |
+| H70 contact: id shift 20 to 21 | 222,602 |
+| H71 contact: id mask 0x7ff to 0xfff | 111,155 |
+| H72 contact: id low mask 0xfffff to 0x1fffff | 56,007 |
+| H73 contact: id from actor +0xa | 222,588 |
+| H74 contact: id low from actor +0x10 | 222,701 |
+| H75 contact: radius 0.7 to 0.5 | 222,701 |
+| H76 contact: flags 1,0 to 0,1 | 222,701 |
+| H77 contact: body dropped | 222,701 |
+| H78 contact: position from the wrong point | 150,172 |
+| H79 point part: bit 0 to bit 1 | 546,202 |
+| H80 point part: matrix handle from +0xe0 | 307,816 |
+| H81 point part: p0.x from +0xe8 | 205,729 |
+| H82 point part: p0.y from +0xf4 | 62,944 |
+| H83 point part: no translation row | 47,408 |
+| H84 point part: mover is cache+0x98 | 93,154 |
+| H85 flatten: dp drops z | 45,922 |
+| H86 flatten: dp drops y | 78,728 |
+| H87 flatten: dp drops x | 46,228 |
+| H88 flatten: u.x without dp | 43,297 |
+| H89 flatten: u.y with + dp | 88,920 |
+| H90 flatten: u.z uses n[1] | 77,098 |
+| H91 unit: big order (z,y swapped) | 0 |
+| H92 unit: big > 0 to >= 0 | 118,888 |
+| H93 unit: z^2 dropped | 46,815 |
+| H94 unit: length without big | 19,661 |
+| H95 unit: v not rescaled by k | 42,783 |
+| H96 unit: v.y rescaled with x | 94,776 |
+| H97 d1: P - pos to pos - P | 149,596 |
+| H98 span: 0x1d8 - 0x1dc swapped | 24,033 |
+| H99 span: < to <= | 3,384 |
+| H100 span: constant +1ulp | 3,115 |
+| H101 span: constant -1ulp | 3,384 |
+| H102 span: without Abs | 6,800 |
+| H103 span: k07 / span to span / k07 | 20,818 |
+| H104 span: else 0 to k07 | 8,857 |
+| H105 kdt without dt | 23,233 |
+| H106 ua drops z | 37,505 |
+| H107 ua drops y | 26,813 |
+| H108 ua drops x | 37,730 |
+| H109 s: Mx operands swapped | 57,308 |
+| H110 s: Mn instead | 56,856 |
+| H111 un uses 0x18c for y | 59,736 |
+| H112 un drops z | 73,743 |
+| H113 un >= 0 to > 0 | 123,625 |
+| H114 un: against branch -1 to 1 | 261,056 |
+| H115 un: against branch pointer not cleared | 141,885 |
+| H116 un: against branch free dropped | 173,924 |
+| H117 reach: s >= len to s > len | 75,992 |
+| H118 short step: u*s to u*len | 85,818 |
+| H119 short step: y uses len | 72,903 |
+| H120 short step: z uses len | 85,783 |
+| H121 short step: move data 1 to 2 | 43,099 |
+| H122 short step: bit 8 to bit 4 | 42,931 |
+| H123 short step: bit 8 test inverted | 129,372 |
+| H124 end: triangle only with bit 1 set | 92,370 |
+| H125 end: triangle record +0xd8 to +0xe0 | 36,800 |
+| H126 end: third constant +1ulp | 1,697 |
+| H127 end: third dropped | 2,370 |
+| H128 end: centre x drops v3 | 2,518 |
+| H129 end: centre y drops v2 | 991 |
+| H130 end: centre z drops v1 | 2,971 |
+| H131 end: centre x minus pos not P | 3,250 |
+| H132 end: len2 cap Mn to Mx | 3,506 |
+| H133 end: cap constant +1ulp | 491 |
+| H134 end: cap constant -1ulp | 967 |
+| H135 end: Q.x without m | 3,971 |
+| H136 end: Q.y - P | 4,330 |
+| H137 end: Q.z from u2[0] | 4,198 |
+| H138 end: u3 from Q - P | 2,094 |
+| H139 end: position not re-read | 0 |
+| H140 end: inverse not taken | 424 |
+| H141 end: point written to +0xe8 | 27,607 |
+| H142 end: point through the point form | 514 |
+| H143 end: u not replaced by u3 | 2,614 |
+| H144 end: len not replaced by len3 | 1,602 |
+| H145 end: aim len3 > s to >= | 27,699 |
+| H146 end: aim inverted | 32,733 |
+| H147 end: bit 1 to bit 0 | 36,649 |
+| H148 end: free pointer not cleared | 36,454 |
+| H149 end: free dropped | 36,800 |
+| H150 end: move data bit test inverted | 71,226 |
+| H151 end: move data 1 to 2 | 23,850 |
+| H152 end: move data bit 8 to 4 | 23,745 |
+| H153 end: aim Z -1 to 1 | 46,808 |
+| H154 end: aim Z write dropped | 46,808 |
+| H155 end: aim escaped dropped | 93,423 |
+| H156 end: aim step u*len x to s | 9,403 |
+| H157 end: aim step y to s | 7,469 |
+| H158 end: aim step z to s | 9,393 |
+| H159 end: not aim step x len | 457 |
+| H160 end: not aim step y len | 673 |
+| H161 end: not aim step z len | 444 |
+| H162 common: common dropped | 24,702 |
+| H163 common: bit 8 test dropped | 156,646 |
+| H164 common: 0 > Z to 0 >= Z | 158,132 |
+| H165 common: escaped test dropped | 93,423 |
+| H166 common: MoveDataClear 1 to 2 | 157,404 |
+| H167 common: mask 0xf7 to 0xfb | 156,805 |
+| H168 common: bit not cleared | 156,805 |
+| H169 move: facing y/z swapped | 1,129,681 |
+| H170 move: flag false | 1,170,447 |
+| H171 move: dt zero | 1,116,577 |
+| H172 flatten: n.x read from +0x2fc | 115,120 |
+| H173 flatten: n.y read from +0x2f8 | 95,665 |
+| H174 flatten: n.z read from +0x304 | 119,300 |
+
+
+### 4. The replay [run; tests/bot/wallflop_replay.cpp: bot_wallflop_replay_enemyreact-2, -3, -5, -6, -7, -8]
+The six takes hold 292 phase-0 and 1,852 phase-1 Updates (no phase 3). On every Update the port's Settle runs (a pose of zeros: its feet calls are not checked, it writes no state) and on the 1,852 phase-1 ones the Hold. Nothing is copied over the state any more except in phase 0 (below).
+- COMPUTED from the take, compared with the recorded state after (every byte of the 0x1f8, 0 mismatches in all six): the tail's +0x168 .. +0x173 on all 2,144 (as before); in phase 1 everything the Hold writes on the path the recorded change leads to: the contact object kept (+0xd0), freed (= 0),
+  made again (the recorded new pointer is the Env's answer, so only that it is written), the point handed over by a kind-4 contact (+0xd8 .. +0xf7 from the fabricated contact object's bytes, +0x1f1 bit 0), +0x1f1 bit 1, +0x1dc = -1, +0x1f0 bit 3 set and cleared by its rules
+  (the Update that gives the contact up does not clear it, the next one does), +0x1f0 bit 7, and the mover's +0x154 |= 0x1800 against the recorded mover (an extra check per phase-1 Update). 76 of the 1,852 Updates enter the contact part (5, 12, 4, 9, 24, 22 per take); 13 run the triangle's aim.
+- TAKEN from the recorded result (and why): the layer time t (the anim is not in the take; chosen past +0x1dc and +0x1d0 when the Update did contact work, at +0x1d0 for the one that set bit 7, else short of +0x1dc); the contact object (a live engine pointer: a fabricated object whose kind is 4 when +0xd8 .. changed, 1 when nothing did, 2 otherwise, whose
+  bytes +0x3c .. +0x5b are the recorded +0xd8 .. +0xf7 after); the body's matrix, the triangle and the mover's direction ((0,1,0)), made so that the way is long (the step stays short), zero (the step reaches it), against the wall's normal, or the triangle on the point or 0.5 m along the normal, as the recorded
+  change says (a +0x1dc that became -1 with bit 3 cleared in the same Update is the "against the normal" path; with bit 3 kept it is the step reaching the end); the point +0xec .. +0xf7 after the triangle's aim (13 Updates: the engine's matrix and triangle; copied from the record); in phase 0 everything the phase wrote but the tail (copied at vf21, as round twenty-nine; the
+  vertical velocity after gravity +0x1a8 is still compared). So: **that the paths the port takes are the ones the recorded writes show is checked; that the engine's answers were those the replay chose is not** (an Update that did nothing is reproduced by answers that lead nowhere), and the step and the facing handed to vf21 are not recorded.
+- Two things the take showed that the first reading of the disassembly would not: the contact object is freed and made again every frame (the pool gives the same address, so +0xd0 does not change while +0xd8 .. is refreshed from the new object), and a +0x1dc of -1 can come with the move-data bit cleared in the same Update (the "against the normal" path e) or one frame later (the step reaching the end g).
+  My first replay classified the second as the first and failed on enemyreact-8 frame 6145 (+0x1f0 bit 3): corrected by reading the bit, not by the order. [run]
+
+### 5. For the hosting round: what the hosted wall state needs from the host (every WallFlopEnv call) [read: port/include/msm2/bot_react.h, gta/plugin/src/msm2host/enemy.cpp, wallstuck.h, enemy.h]
+Today the wall flop is a STAND-IN: enemy.cpp (the react node dispatch, "BotReactMeleeWallFlopNodeDef") launches GTA's ragdoll at the place the hero's move was aimed at (the packet's HeroWAMUser +0x68 copy) with the yank's numbers; `Bot::wall` is HostWallStuck (BotStateWallStuck, the web-to-wall state: another state), not this one.
+Hosting = build the params with the ported executor (WallFlopNode), keep a 0x1f8-byte state image per bot, call WallFlopEnter then WallFlopUpdate each frame with a host Env, and end the reaction on the state's phase (4 and on: the bot leaves the wall; the base's end test).
+| Env call | what it is in MSM2 | what the host has | what is missing |
+|---|---|---|---|
+| Note(kBaseEnter) 0x32e8060 | BotStateBase::OnEnter on the state (base fields +0x7a, +0x80 ..) | HostWallStuck::BaseOnEnter (no-op) | the base's fields written as bytes of the image (+0x60 handle, +0x7a flags, +0x80 id) |
+| Actor(handle) 0x28a8970, DefaultMatrix 0xa019980 | the wall's actor by handle (its matrix becomes +0xf8); the default 64 bytes | HostWallStuck::ResolveActor32 returns none | the wall entity's matrix when the GTA entity under the wall point moves; the default matrix's bytes (a .data constant: read from the install at build time) |
+| Request 0x28ce180, ClassPlaying 0x28cc1a0, RequestClass (vf26 0x32e8b20) | requests / finds the clip class on the bot's graph | `b.graph.request(cls, -1.0f)` (enemy.cpp), the same as HostWallStuck's clip request | the instance handle returned and `graph.current()` by class |
+| Instance 0x28b6720 (+4, +0x36c, +0x50, +0x58, +0x400) | the playing instance object | animgraph::Instance | the port reads raw instance bytes: an adapter with those four fields (or a typed Env call) |
+| InstanceTag 0x28f3b50, InstanceState 0x28d7b40, AnimApply 0x28cc150 | sets a tag group on the instance and asks which state it selects (bit 2 of +0x1f0: the bot's forward against the wall) | graph().SetTag / Tag (HostWallStuck) | the "selected state of a tag group" query and the apply; not in the graph host |
+| HitReact, HitReactSet 0x69cb80, HitReactNormal 0x69cfd0, HitReactSlot 0x69ac80 | the bot's hit react component: sets its tags, reads the slot (damager +0x298, damage +0x1cc) | HostWallStuck::HitReactSet / HitReactDirection (hit_react_tags.h, MSM2's own code), the packet in enemy.cpp | the slot record from the host packet (damager, damage) |
+| Target(wide), TargetTags 0xfde140, SetTag 0x28ce990, TargetFlag 0xfdd360 (+0x108 |= 0x40) | the WAMTarget component: tags and the flag the hero's targeting reads | none for bots (TagSetPut is a no-op) | a per-bot flag in the host's target selection |
+| ConfigBegin 0x3256630, ConfigFloat 0x3256e90 (six hashes 0x5c8c0ec0, 0xbbdfd32d, 0xfaac5e2, 0xc0e8036d, 0x3bff28c9, 0x28053412) | the entity config of the playing instance: times and values of the clip's events by hash | HostWallStuck::ConfigFloat: the time of a named event of the playing instance, -1 without one (graph.eventTime) | the six hashes are not yet identified as clip event names (the start's +0x1cc = wall time, +0x1d0 = off time, +0x1d4, +0x1d8, +0x1dc, and the clip time at fresh); to be checked against the clips' event tables |
+| SetClipTime 0x28ce660, SetRate 0x28ce590, LayerTime 0x28cc750, ActorDt 0x28a5370, Clock (0x3676910) | the instance's time and rate, the actor's frame step, the engine clocks | graph().SetRate (HostWallStuck), instance Time(), the bot's scaled dt, the frame time | SetClipTime on the graph (not used elsewhere on bots) |
+| RootTravel 0x28cbd60 | the clip's root motion between two times (a 0x78 block) | frameRoot() (one step), rootMotion over [0, 1e6] (graph_facing.h) | the between-times form for bots |
+| RootSolve 0x28c9600 | the engine's solve of the clip's root motion toward a target point | none (HostWallStuck stands in the sister query 0x28c7f70 by a straight move) | 0x28c9600 is not ported; a stand-in is a straight move to the point at the clip's pace (phase 0 only) |
+| Move (vf21 0x32e85d0) | BotStateBase's move: the actor moved by the step, turned to the facing, with collision | HostWallStuck::MoveBody (the body put there, BasisFromDirection, no collision on the way) | collision against the map (World::sweep exists), or none like the wall stuck |
+| BaseMove (vf18 0x32e8260), ClipOver (0x32e8dc0) | phase 3: the bot moved by the frame root motion; the clip is over | RootStep(world, graph.frameRoot()) (enemy.cpp), the clip's phase/hold | the exact end test (the instance's time against the clip's length: 0x28cb900) |
+| AnimPose 0x28cba80 | the clip's root pose at its time and the clip's start pose (two transforms) | anim_camera.h reads the same two transforms for the camera clips; enemy.h's frameRoot_ / fromStart_ | the pose for a bot's graph instance |
+| FeetBlend 0x3f8060, ProbeFeet 0x350d2f0 | the mover manager's radius, capsule and probe feet | mover_lift.h SetRadius / SetCapsuleLift / SetLift (the hero's manager, ported) | the bots have no hosted manager; the lifts only move the bot's capsule/probe, so a no-op is the faithful minimum, or apply to the ped's ground offset |
+| Paused 0x342a180 | the actor's HitPause component has time left | `msm2::hitpause::IsPaused(b.pause) \|\| queuedShare > 0 \|\| awaitShare` (enemy.cpp HitPaused()) | none |
+| MoveDataSet 0x35206b0, MoveDataClear 0x351fc80 | the actor's CVCMoveData component (0xc22b770) +0xa0 bits | none | one flag word per bot (nothing reads it on the host) |
+| ContactBody 0x354cbb0, ContactCreate 0x2b7e610, ContactFree 0x2b7f7d0, ContactMatrix 0x2b843d0, ContactTriangle 0x2b7ace0 | the contact sensor: a pooled object made from the bot's physics body (radius 0.7) that reports the surface it touches as a point in the touched body's frame (+0x3c .. +0x5b of the object), the body's matrix, its triangle | `World::ray / sweep` against map geometry (enemy.cpp's flung check, HostWallStuck's arm probes) give a hit point and normal | the sensor object with the engine's layout (kind at +8: 1 = nothing to follow, 4 = a point to hand over; the record at +0x3c), the touched body's matrix (identity for the map, the GTA entity's for a moving one), a triangle (the hit's collision polygon, or a synthetic one from the hit plane) |
+| (not an Env call) the mover's surface normal, mover +0x2f8 (MoverStandard vf17 0x350f180); the mover +0x154 / +0x77c flag words OnEnter and the Hold write | the bot's MoverStandard (cache +0xf8) | none for bots (the hero's MoverStandard is hosted, mover.md) | a 0x780-byte mover image per bot with the published normal (+0x2f8, the ground normal under the ped: GTA's probe) and the flag words |
+The takes have no data for the contact objects' contents, the body's matrix or the triangle: the oracle checks the port against the exe for any such answer, the takes check that the writes follow the paths. What the host answers there decides what the bot does on the wall; it is the part to look at in the first hosted video.
+
+### Tests on the final tree [run; tools/capped.sh, exact names, ulimit -c 0]
+Whole tree built (ninja, no error). `ctest -R` of bot_wallflop_oracle (21,100,002 checks, 0 mismatches), bot_wallflopnode_oracle, the six bot_wallflop_replay_enemyreact-N, bot_hitreact_oracle, bot_knockup_oracle, enemy_host and webthrow_host: 12 of 12 pass.
+Commits: 24cc40658 (the two functions, the oracle, the replay), 9d8825cb6 (the oracle's vanishing-axis cases), 058fc72d6 (the mover's vf17 read from the mover's bytes), and the docs commit after them.
+
+### What is not done
+- Nothing of the wall state is hosted (section 5 is the list). The base's vf18 (0x32e8260), 0x32e8dc0 (phase 3), 0x28c9600 (the engine's solve, phase 0) and the Env calls of OnEnter / the start remain Env calls; the takes hold no phase 3.
+- Not checkable from the takes: the Hold's step and facing (vf21 is not recorded), the engine's answers (the contact object, its body's matrix and triangle, the layer time), the Settle's feet calls and, after the triangle's aim, the point +0xec .. +0xf7 (13 Updates, taken). Partially NaN vectors into the unit-vector idiom are not reachable (H91).
+- bot_react_replay (known: 1 mismatch of 9,086 on main), bot_knockupnode_oracle and bot_knockupcomm_oracle were not run this round.
+
+## Lead review of round thirty (claude, 2026-10-13)
+
+A Sonnet 5.5 round, ports only, stopped on the lead's word after its fourth commit (the user's requests needed the slot). Its four
+commits after its merge of main cherry-picked on main, whole tree built.
+- [run] bot_wallflop_oracle, the six replays and the neighbours: 12 of 12 pass.
+- Lead mutants, output read: the settle's up axis by `>= 0`: bot_wallflop_oracle fails (the replays do not: no take has a start pose at
+  exactly 0); the hold's mover flags 0x800 for 0x1800: the oracle and all six replays fail.
+- With this the wall state's Update has no stub of its own left; what the replay takes from the recorded result (the contact object,
+  the body's matrix, the triangle, the layer time) is listed by the round and stands.
+- Not done: nothing of the wall state is hosted (the round's section 5 is the list of what the host lacks: the contact sensor, the
+  touched body's matrix and triangle, six config hashes, the engine solve 0x28c9600); phase 3 is in no take.

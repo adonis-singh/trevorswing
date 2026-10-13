@@ -115,3 +115,100 @@ decision before merge.
 - 9cb45821e 10-07 00:24 HeroSpiderSenseManager oracle (0x10f50a0, 0x10f4b90, 0x10f5110, 0x10f4c10, 0x10f54a0, 0x10f570
 - 7fb80b526 10-07 00:22 Port MSM2's attack windows 0x108b1f0 (dodge / perfect / parry windows, summary flags, attacker
 - ce3cd3cc7 10-07 00:02 Port MSM2's attack queue: RegisterAttack 0x108fe30 / ops 0x108fb90 0x108fbf0, drain 0x1089ba0,
+
+## The look as MSM2's (Sonnet, 2026-10-13)
+
+The user (after accepting the bullet dodge clip): "maybe just work on the UI of the spider sense being same as msm?". Only the drawing changed
+(threats.cpp apply(), threat_look.h, gta/plugin/tools/spidersense_fx.py); when warnings start and end, the windows, the job timing and the damage
+did not move (intervals below). The install's VFX (hero_danger_rings_marvel, the ray geometry) are procedural material graphs (compiled DXBC with noise
+textures; hero_spideysense_ray_geometry.model is a unit mesh scaled by the effect), so the shapes and numbers are measured in MSM2's footage, not read
+from the install.
+
+### Reference (MSM2, dev/spidersense-1 video.mp4, 60 Hz; n = video frame, game frame g = n + 2917 in round 1, video_map.csv)
+- Round 1 (Peter stands still, shooter behind the camera): registration g 6247 (ss_reg), ss_hit 6319. Ring first visible at g 6250 (n 3333, 3 frames
+  after the registration, 2 after HeroSpiderSenseManager's event), as a small ring (about 0.4 of its size) that grows to full size by n 3341; the
+  ranged chain first visible n 3338 (g 6255, 8 after the registration; 5 after the ring), already at full length; red from g 6312 (n 3395), full red
+  1-2 frames later, 7 frames before the hit; the ring stays after the hit.
+- Round 0 (side view, n 1050-1100): same stages; two shooters at once (one white chain, one red).
+- Ring: seen from behind (n 3358) a dark translucent disc (to 0.43 of the outer radius, thin rim), a bright ring at about 0.7, then a band of short
+  slanted blades (about 64, ragged in length and brightness) out to 1.0, on a darker translucent backing. It is a camera-facing disc behind the head
+  (the head covers its middle), centred about half a head above the head's middle. Across: 4.5 head widths from behind, 3.0 head heights from the side,
+  1.45 shoulder widths (eyeballed). White: blades' brightest pixels (p97) (252, 251, 246) on a ground of (66, 75, 101), alpha about 0.98 (0.85 at n 3344).
+- Red glow: a soft red disc over the scene (it tints the hero too), alpha measured on a bright ground (n 1090 against the ground of n 1062, green channel):
+  0.56 at the ring's radius .. 0.50 at 1.15, 0.37 at 1.4, 0.16 at 1.65, 0.03 at 2.05 ring radii; the ring turns pink-white.
+- Ranged warning: a chain of translucent bells, each a bright rim (open end, toward the hero), a milky bowl narrowing into a neck toward the shooter,
+  rim to rim about 2.25 rim diameters, 0.12-0.2 m wide against Peter's head; it ends at the hero's head; red variant filled red with cream rims. The
+  drops drift slowly along the chain (about 2.5 px a frame at the near end of n 3350-3357, sign uncertain).
+- Other things MSM2 shows around an attack, checked: the enemy markers (red hexagon with "!", the white chevron at the screen edge for off-screen
+  enemies) are the same before, during and after a warning (n 1024 .. 1100, 3352 ..), so they are enemy-awareness HUD, not the incoming-attack
+  warning; GTA draws none (hud 0) and I did not add them. No screen vignette or desaturation comes with the warning (the perfect dodge has its own
+  time-slow screen effects, a separate item). The green beam in the footage is the shield enemy's, not a spider sense line.
+
+### GTA before (delivered run data/gta/sessions/f09e-20261013-122256/threat.mkv)
+A screen-facing sprite of three thin rings with faint ticks drawn over the head (not behind it), 0.15 m flat red/white triangle as the ranged
+warning (degenerating to a sliver end-on), no start delay or growth, the red glow a flat red sprite; the beam ended at the chest.
+
+### What changed
+- Textures (spidersense_fx.py, 0.1 s for the four images plus ycdtool; a rebuilt ytd needs a cold boot): ss_halo (disc, rim, ring, 64 ragged slanted
+  blades, backing), ss_glow (the measured profile), ss_bead / ss_beadr (one bell of the chain, clear white / red filled).
+- Drawing (threats.cpp): the ring is a camera-facing DRAW_TEXTURED_POLY quad 0.12 m behind the head bone (so the head covers its middle), radius 0.46 m
+  (0.99 m across with the blades), centre 0.07 m above the head bone; it shows 2 frames after halo_start, fades in over 3, grows from 0.38 to 1 over 8
+  (linear), rings pink in the red stage; the red glow is a screen sprite (alpha 0.66 .. 0 over 2.2 ring radii) fading in over 0.05 s. The ranged
+  warning is a chain of bell quads along the line from the shooter's gun hand to the hero's head, each facing the camera with its axis along the line
+  as the camera sees it, 0.16 m wide, 0.36 m rim to rim, drifting 0.7 m/s toward the shooter, shown 8 frames after ranged_warning, fading in over 3, red
+  (crossfading over 0.05 s) in the perfect window as before.
+- Tests: threat_look_host (stage times and sizes of threat_look.h against the numbers above), spidersense_fx_check (texture radii, alpha profile, colours,
+  drop shape; no game data); the oracles state_threat_queue_oracle, state_threat_window_oracle, state_spider_sense_oracle pass (queue 2.3 s, window 30 s,
+  sense 0.6 s).
+
+### Result (session data/gta/sessions/look-final-20261013-142301, plugin 1c11648a8; no fatal in script.log)
+Stills, MSM2 left, GTA right, in data/gta/sessions/look-final-20261013-142301/look/: 1_appear (first visible + 1), 2_grow (+4), 3_full_white_chain
+(+11), 4_white_settled, 5_red, 6_hit; the contact sheet threat_sheet.jpg of the run looked at (Trevor idle then rolling through the dodges, the ring on
+the head in the white frames, the red frame with the red chain). Stage frames of GTA are counted from the ring's first visible frame (video n =
+game-frame-from-qpc + 6 in these runs), MSM2's from n 3333.
+- Timing: MSM2 ring first visible at registration + 3; GTA register 4154, ring first visible n 403 = the event frame + 2 (+3 from the registration);
+  growth 8 frames; chain in MSM2 +5 after the ring, in GTA +5 .. 6 (n 408-409 in the strips); red full 3 frames after imminent_start (0.05 s) against
+  1-2 in MSM2. All within 1-2 frames.
+- Logic unchanged: for each attack, frames after register in f09e / look-final: halo_start 1/1, ranged_warning 1/1, dodged 34/33-34, imminent 44-64 /
+  44-64, shot 52-73 / 52-73, hit 53-74 / 53-74, imminent_stop 54-75 / 55-75. Counts in the same 14 s: f09e register 8, shots 8 (6 dodged), dodges 6,
+  imminent 2; look-final register 9, shots 9 (6 dodged), dodges 6, imminent 3 (one more attack cycle fitted into the window; the run's script start
+  differs by a few frames).
+- Colours (white, p97 of the ring pixels, ground (66,75,101) in MSM2, (68,78,104) in GTA): MSM2 (252,251,246), GTA (235,226,215); alpha 0.98 vs 0.84.
+  Red, ground ratio at 1.1-1.3 ring radii above the head (post / pre): MSM2 R 1.11, G 0.86, B 0.88; GTA R 1.60, G 0.78, B 0.75 (the glow is stronger
+  than MSM2's on this dark ground; on the bright ground of n 1090 the same profile fits).
+
+### What still differs
+- The ring's blades are a bit less bright/opaque than MSM2's (0.84 vs 0.98), more regular, and the ring is about 0.75 of MSM2's size against the
+  head (3.0 vs 3.9 head widths; Trevor's head is larger in proportion to Peter's: matching the shoulders (1.45) gives this radius, matching the head
+  would need 0.55 m).
+- The red glow is stronger on dark grounds and wider-looking than MSM2's; the ring is pink but MSM2's inner disc is a deeper, more saturated red.
+- The ring vanishes with halo_stop (the host's 0.1 s fade); MSM2's stays about 10 frames after the hit (timing logic, not touched).
+- The chain's drops are smaller on screen than the near-camera ones of n 3350 (no perspective flare of the bowl), and their ends are cones in the
+  quad (no 3-D shading); the red drops lack MSM2's cream bands being brighter than the body.
+- The enemy-awareness markers and the perfect dodge's screen effects are not drawn (see above).
+
+### Ours (not MSM2's)
+The ring's centre 0.07 m above the head bone and 0.12 m behind it, the radius 0.46 m (fitted to shoulder width), the drops' drift 0.7 m/s, the
+fade-out 0.1 s and the glow as a screen sprite; all textures are drawn from the footage, not read from the install.
+
+### Not sure of
+- The ring's true size against the head (3.0-4.5 head widths depending on the view); the footage is 720p and Peter's head 11-30 px.
+- The drift direction and speed of the drops; whether MSM2's blades are a mesh (their thickness changed between the side and back views).
+- The glow's alpha on dark grounds (additive part).
+- The video-frame to game-frame offset of 6 frames in the GTA captures was calibrated by the ring's first visible frame, not by a clock.
+
+Scratch (data/scratch/claude-spidersense) removed at the end; the stills stay in the final session's look/ directory.
+
+## Lead review of "The look as MSM2's" (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "maybe just work on the UI of the spider sense being same as msm?". Its commits after its merge of main
+cherry-picked on main, built.
+- [run] threat_look_host, spidersense_fx_check and the three threat oracles pass (7 exact-name tests with dodge_host and enemy_host).
+  No mutant of my own.
+- Stills looked at (look/3_full_white_chain.png, look/5_red.png, MSM2 left): the ring with its band of blades behind the head, the red
+  glow and the chain of bells from the shooter are MSM2's shapes; before there were three thin rings and a flat triangle.
+- [run] Live look2-20261013-143003 and snd-dodge-20261013-143..: no fatal; 9 and 8 shots, each warned, the health drops only at the
+  shots left unanswered (--dodge-skip 4): the logic did not move.
+- Open, as the round lists: the ring's size against the head (3.0 head widths for MSM2's 3.9), the red stronger on dark ground, the
+  bells flat, the ring gone at the stop where MSM2's lingers about 10 frames, the enemy markers and the perfect dodge's screen effect
+  not drawn. All shapes are measured from 720p footage (the install's effects are material graphs): ours in that sense.

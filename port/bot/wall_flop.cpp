@@ -47,15 +47,25 @@ void Forward(const uint8_t* actor, float f[3]) {
 }
 
 // A vector through the matrix's 3x3 part (rows are the input's components), the point form with the translation row.
+void VectorF(const Mat4& m, const float v[3], float o[3]) {
+  o[0] = (v[0] * m.r[0].x + v[1] * m.r[1].x) + v[2] * m.r[2].x;
+  o[1] = (v[0] * m.r[0].y + v[1] * m.r[1].y) + v[2] * m.r[2].y;
+  o[2] = (v[0] * m.r[0].z + v[1] * m.r[1].z) + v[2] * m.r[2].z;
+}
+void PointF(const Mat4& m, const float v[3], float o[3]) {
+  o[0] = (v[1] * m.r[1].x + v[0] * m.r[0].x) + (v[2] * m.r[2].x + m.r[3].x);
+  o[1] = (v[1] * m.r[1].y + v[0] * m.r[0].y) + (v[2] * m.r[2].y + m.r[3].y);
+  o[2] = (v[1] * m.r[1].z + v[0] * m.r[0].z) + (v[2] * m.r[2].z + m.r[3].z);
+}
 void Vector(const Mat4& m, const float v[3], uint8_t* st, size_t off) {
-  Put<float>(st, off, (v[0] * m.r[0].x + v[1] * m.r[1].x) + v[2] * m.r[2].x);
-  Put<float>(st, off + 4, (v[0] * m.r[0].y + v[1] * m.r[1].y) + v[2] * m.r[2].y);
-  Put<float>(st, off + 8, (v[0] * m.r[0].z + v[1] * m.r[1].z) + v[2] * m.r[2].z);
+  float o[3];
+  VectorF(m, v, o);
+  std::memcpy(st + off, o, 12);
 }
 void Point(const Mat4& m, const float v[3], uint8_t* st, size_t off) {
-  Put<float>(st, off, (v[1] * m.r[1].x + v[0] * m.r[0].x) + (v[2] * m.r[2].x + m.r[3].x));
-  Put<float>(st, off + 4, (v[1] * m.r[1].y + v[0] * m.r[0].y) + (v[2] * m.r[2].y + m.r[3].y));
-  Put<float>(st, off + 8, (v[1] * m.r[1].z + v[0] * m.r[0].z) + (v[2] * m.r[2].z + m.r[3].z));
+  float o[3];
+  PointF(m, v, o);
+  std::memcpy(st + off, o, 12);
 }
 // The actor's position: its transform's translation row (+0x30), without a transform the thread's default vector 0x404400 forms (-1048576 three times).
 void Position(const uint8_t* actor, float p[3]) {
@@ -322,12 +332,243 @@ void WallFlopCarry(uint8_t* st, float dt, WallFlopEnv& env) {
   env.Move(step, f, dt, true);  // [[state] +0xa8](state, step, facing, dt, 1)
 }
 
+// A vector made a unit vector the way the exe does inline in 0x895380 (the Normalize 0x38a3d0 idiom, which also gives the length): m = max(max(|z|, |y|), |x|); m > 0:
+// v scaled by 1 / m, then by 1 / sqrt((y^2 + x^2) + z^2), the length sqrt(..) x m; else v unchanged and the length 0.
+namespace {
+float UnitLen(float v[3]) {
+  const float big = Mx(Mx(Abs(v[2]), Abs(v[1])), Abs(v[0]));
+  if (!(big > 0.0f)) return 0.0f;
+  const float inv = 1.0f / big;
+  const float y = inv * v[1], z = inv * v[2], x = inv * v[0];
+  const float r = std::sqrt((y * y + x * x) + z * z);
+  const float k = 1.0f / r;
+  v[0] = k * x, v[1] = k * y, v[2] = k * z;
+  return r * big;
+}
+}  // namespace
+
+// 0x891f90(state): called after every phase of the Update. From the clip's root pose (the engine's 0x28cba80: the pose at the clip's time and the clip's start pose) it
+// takes how far the clip's root has moved along its own up axis (the pose's point, projected on the axis and taken through the inverse of the two rotations' product,
+// scaled by the actor) and lifts the mover manager's feet by what is left of the manager's lift (+0x1e0, saved by OnEnter) in the direction of the rotated up axis.
+// The state is not written.
+void WallFlopSettle(uint8_t* st, WallFlopEnv& env) {
+  const uint8_t* actor = Get<const uint8_t*>(st, kWsActor);
+  uint8_t pose[0x40];
+  env.AnimPose(pose);  // 0x28cba80(anim, out)
+  const auto at = [&](size_t off) { return Get<float>(pose, off); };
+  const float a = at(0x4), b = at(0x8), c = at(0xc), d = at(0x10);  // the pose's rotation x y z w
+  const float e = at(0x24), f = at(0x28), g = at(0x2c), h = at(0x30);  // the start pose's
+  // The point: the start pose's translation + the pose's translation turned by the start pose's rotation (0x31297d0).
+  const Vec3 rot = Rotate(Vec3{at(0x14), at(0x18), at(0x1c)}, Quat{e, f, g, h});
+  const float px = at(0x34) + rot.x, py = at(0x38) + rot.y, pz = at(0x3c) + rot.z;
+  // The start pose's rotation times the pose's (q1 q0, Hamilton), then its conjugate over its squared norm: the inverse of the product.
+  const float X = (((a * h) + (d * e)) - (b * g)) + (c * f);
+  const float Yp = ((g * a) + (f * d)) + (b * h);
+  const float ce = c * e;
+  const float Z = (((g * d) - (f * a)) + (b * e)) + (c * h);
+  const float W = (((h * d) - (a * e)) - (f * b)) - (c * g);
+  const float nx = Neg(X), ny = ce - Yp, nz = Neg(Z);
+  const float inv = 1.0f / ((W * W + nz * nz) + (ny * ny + nx * nx));
+  const Quat qi{inv * nx, ny * inv, inv * nz, W * inv};
+  // The up axis: (0, 0, 1), or (-0, -0, -1) when the start pose's translation z is not above 0.
+  const bool up = at(0x3c) > 0.0f;
+  const float D[3] = {up ? 0.0f : -0.0f, up ? 0.0f : -0.0f, up ? 1.0f : -1.0f};
+  const float n2 = (D[0] * D[0] + D[1] * D[1]) + D[2] * D[2];  // always 1, so the threshold below always holds
+  const float dot = (D[0] * px + D[1] * py) + D[2] * pz;
+  const float s = (Bits(0x26901d7d) /* 1e-15 */ < Abs(n2)) ? dot / n2 : 0.0f;
+  const Vec3 along = Rotate(Vec3{D[0] * s, D[1] * s, D[2] * s}, qi);  // the point's part along the up axis, turned by the inverse
+  float scale[3];
+  Scale(actor, scale);
+  const float wx = scale[0] * along.x, wy = scale[1] * along.y, wz = scale[2] * along.z;
+  // Its length (the inline form with the max of y and z first).
+  float len = 0.0f;
+  {
+    const float big = Mx(Mx(Abs(wy), Abs(wz)), Abs(wx));
+    const float k = 1.0f / big;
+    const float y = k * wy, z = k * wz, x = k * wx;
+    const float r = std::sqrt((y * y + x * x) + z * z) * big;
+    if (0.0f < big) len = r;
+  }
+  // The lift: what is left of +0x1e0 after the 0.02 m the clip may move for free, at most 0.8 of it.
+  const float lift = Get<float>(st, 0x1e0);
+  const float v = Mn(Mx(lift - Mx(len - Bits(0x3ca3d70a) /* 0.02 */, 0.0f), 0.0f), lift * Bits(0x3f4ccccd) /* 0.8 */);
+  // Its direction: the up axis turned by the inverse, scaled to v (v, 0, 0 for one shorter than 1e-15).
+  const Vec3 E = Rotate(Vec3{D[0], D[1], D[2]}, qi);
+  const float m2 = (E.x * E.x + E.y * E.y) + E.z * E.z;
+  const float k = v / std::sqrt(m2);
+  const bool tiny = m2 < Bits(0x26901d7d);
+  const float L[3] = {tiny ? v : E.x * k, tiny ? 0.0f : E.y * k, tiny ? 0.0f : E.z * k};
+  env.FeetBlend(lift, L, -1.0f, Bits(0x3d4ccccd) /* 0.05 */, Bits(0x3d4ccccd));  // 0x3f8060(cache, lift, &L, -1.0, 0.05, 0.05)
+  env.ProbeFeet(L, false, v * Bits(0x41a00000) /* 20 */, true);                   // 0x350d2f0([cache +0x98], &L, 0, v x 20, 1)
+}
+
+// 0x895380(state, dt) (the Update's phase 1, "the bot is on the wall"). The step this frame: the clip's frame root motion (the anim's frame root block turned by the actor's
+// matrix) blended with the velocity (+0x1a4 .. x dt) by a share f of the clip's time between +0x1cc and +0x1d0 (1 for a bot that stands, flag bit 0). While the clip's time is past
+// +0x1dc (when that is not negative) and the bot is not paused, a contact object ([+0xd0], made here from the physics component) keeps the bot on the wall: the step goes
+// toward the contact's point (+0xd8 .. +0xf4, in the contact body's frame) at the speed that brings it there by +0x1d8, or, once that step covers the way, the contact is given
+// up (+0x1dc = -1) and the bot goes the rest of the way to the contact triangle's centre. The facing handed to vf21 is the actor's forward turned by the frame root rotation.
+void WallFlopHold(uint8_t* st, float dt, WallFlopEnv& env) {
+  const uint8_t* actor = Get<const uint8_t*>(st, kWsActor);
+  const uint8_t* cache = Get<const uint8_t*>(st, kWsCache);
+  const uint8_t* anim = Get<const uint8_t*>(cache, 0x50);
+  uint8_t block[0x78];
+  FrameRoot(anim, block);  // 0x425ee0(anim, block)
+  Mat4 M;
+  {
+    const uint8_t* xf = Get<const uint8_t*>(actor, 0);
+    std::memcpy(&M, xf ? xf : env.DefaultMatrix(), sizeof M);
+  }
+  const Vec3 turned = Rotate(Vec3{M.r[2].x, M.r[2].y, M.r[2].z}, Quat{Get<float>(block, 4), Get<float>(block, 8), Get<float>(block, 0xc), Get<float>(block, 0x10)});
+  const Vec3 facing = Norm(turned);  // 0x38a3d0
+  // The frame root translation turned by the actor's matrix, and the velocity times dt.
+  const float Tx = Get<float>(block, 0x14), Ty = Get<float>(block, 0x18), Tz = Get<float>(block, 0x1c);
+  const float Rx = ((Ty * M.r[1].x) + (Tx * M.r[0].x)) + (Tz * M.r[2].x);
+  const float Ry = ((Ty * M.r[1].y) + (Tx * M.r[0].y)) + (Tz * M.r[2].y);
+  const float Rz = ((Ty * M.r[1].z) + (Tx * M.r[0].z)) + (Tz * M.r[2].z);
+  const float vx = dt * Get<float>(st, 0x1a4), vy = dt * Get<float>(st, 0x1a8), vz = dt * Get<float>(st, 0x1ac);
+  const float t = env.LayerTime();  // 0x28cc750(anim, 0)
+  // The share f of the clip's own motion: all of it for a standing bot, else the clip's time through +0x1cc .. +0x1d0 (a window of 1e-4 or less: half at +0x1cc).
+  float f;
+  if (st[kWsFlags] & 1) {
+    f = 1.0f;
+  } else {
+    const float c = Get<float>(st, 0x1cc), e = Get<float>(st, 0x1d0);
+    const float span = e - c;
+    if (Abs(span) > Bits(0x38d1b717) /* 1e-4 */) f = Mn(Mx((t - c) / span, 0.0f), 1.0f);
+    else if (t >= c) f = (c < t) ? 1.0f : Bits(0x3f000000) /* 0.5 */;
+    else f = 0.0f;
+  }
+  const float Ax = (Rx - vx) * f + vx, Ay = (Ry - vy) * f + vy, Az = (Rz - vz) * f + vz;
+  float step[3] = {Ax, Ay, Az};
+  const bool paused = env.Paused();  // 0x342a180(actor)
+  if (t >= Get<float>(st, 0x1d0) && int8_t(st[kWsFlags]) >= 0) {
+    uint8_t* mover = Get<uint8_t*>(cache, 0xf8);  // 0x32e90c0
+    Put<uint32_t>(mover, 0x154, Get<uint32_t>(mover, 0x154) | 0x1800u);
+    st[kWsFlags] |= 0x80;
+  }
+  const float Z = Get<float>(st, 0x1dc);
+  bool escaped = false;  // r14: the contact was given up with the step to its end
+  bool common = true;    // the end that clears the move-data bit
+  if (paused) {
+    step[0] = step[1] = step[2] = 0.0f, common = false;  // a paused actor does not move
+  } else if (Z >= 0.0f && t > Z) {
+    const float k07 = Bits(0x3f333333);  // 0.7
+    // The contact object: freed unless it is of kind 1 or +0x1f1 bit 1 is set (a kind 4 hands its point over first), then made from the physics component.
+    {
+      const uint8_t* contact = Get<const uint8_t*>(st, 0xd0);
+      bool skip = false;
+      if (contact) {
+        const uint16_t kind = Get<uint16_t>(contact, 8);
+        if (kind == 1 || (st[0x1f1] & 2)) {
+          skip = true;
+        } else {
+          if (kind == 4) {
+            std::memcpy(st + 0xd8, contact + 0x3c, 16);
+            Put<uint32_t>(st, 0xe8, Get<uint32_t>(contact, 0x4c)), Put<uint32_t>(st, 0xec, Get<uint32_t>(contact, 0x50));
+            Put<uint32_t>(st, 0xf0, Get<uint32_t>(contact, 0x54)), Put<uint32_t>(st, 0xf4, Get<uint32_t>(contact, 0x58));
+            st[0x1f1] |= 1;
+          }
+          env.ContactFree(contact);  // 0x2b7f7d0
+          Put<uint64_t>(st, 0xd0, 0);
+        }
+      }
+      if (!skip && !(st[0x1f1] & 2)) {
+        if (const uint8_t* comp = Get<const uint8_t*>(cache, 0x108)) {
+          const uint64_t body = env.ContactBody(comp);  // 0x354cbb0(comp, &body)
+          float pos[3];
+          Position(actor, pos);  // 0x404400
+          const uint32_t id = ((uint32_t(Get<uint16_t>(actor, 8)) & 0x7ffu) << 20) | (Get<uint32_t>(actor, 0xc) & 0xfffffu);
+          Put<const uint8_t*>(st, 0xd0, env.ContactCreate(id, body, pos, k07, 1, 0));  // 0x2b7e610("BotStateWallFlop::UpdateWallContact", id, body, &pos, 0.7, 1, 0)
+        }
+      }
+    }
+    if (st[0x1f1] & 1) {
+      uint8_t* mover = Get<uint8_t*>(cache, 0xf8);
+      // The contact point in the world: the point (+0xec ..) through the contact body's matrix (with its translation row).
+      Mat4 N;
+      std::memcpy(&N, env.ContactMatrix(Get<uint64_t>(st, 0xd8)), sizeof N);  // 0x2b843d0([st +0xd8])
+      const float p0[3] = {Get<float>(st, 0xec), Get<float>(st, 0xf0), Get<float>(st, 0xf4)};
+      float P[3];
+      PointF(N, p0, P);
+      // A way d with the mover's surface normal n taken out (d - (d . n) n), made a unit vector u with its length. n is MoverStandard's vf17 0x350f180 (the mover's class in the
+      // takes: vtable 0x83cb718), a leaf that copies the published surface normal, mover +0x2f8 (3 floats).
+      const auto flatten = [&](const float d[3], float u[3]) {
+        const float n[3] = {Get<float>(mover, 0x2f8), Get<float>(mover, 0x2fc), Get<float>(mover, 0x300)};
+        const float dp = ((d[1] * n[1]) + (d[0] * n[0])) + (d[2] * n[2]);
+        u[0] = d[0] - dp * n[0], u[1] = d[1] - dp * n[1], u[2] = d[2] - dp * n[2];
+        return UnitLen(u);
+      };
+      float pos[3];
+      Position(actor, pos);  // 0x404400
+      float u[3];
+      const float d1[3] = {P[0] - pos[0], P[1] - pos[1], P[2] - pos[2]};
+      float len = flatten(d1, u);
+      // The speed that brings the point by +0x1d8 from +0x1dc (0.7 over the span between them; 0 for a span of 1e-10 or less) over a frame; s is the larger of it and the step's share along u.
+      const float span = Get<float>(st, 0x1d8) - Get<float>(st, 0x1dc);
+      const float k = (Bits(0x2edbe6ff) /* 1e-10 */ < Abs(span)) ? k07 / span : 0.0f;
+      const float kdt = k * dt;
+      const float ua = ((u[1] * Ay) + (u[0] * Ax)) + (u[2] * Az);
+      const float s = Mx(kdt, ua);
+      const float un = ((u[1] * Get<float>(st, 0x190)) + (u[0] * Get<float>(st, 0x18c))) + (u[2] * Get<float>(st, 0x194));
+      if (!(un >= 0.0f)) {
+        // The way points against the wall's normal: the contact is given up for good and the step stays the blend.
+        Put<float>(st, 0x1dc, -1.0f);
+        env.ContactFree(Get<const uint8_t*>(st, 0xd0));
+        Put<uint64_t>(st, 0xd0, 0);
+      } else if (!(s >= len)) {
+        step[0] = u[0] * s, step[1] = u[1] * s, step[2] = u[2] * s;
+        if (!(st[kWsFlags] & 8)) env.MoveDataSet(1), st[kWsFlags] |= 8;  // 0x35206b0(actor, 1)
+      } else {
+        // The step reaches the end of the way. With +0x1f1 bit 1 clear the contact's triangle is asked for: its centre (at most 0.07 m past the contact point along the
+        // way to it) is where the bot is aimed, in the contact body's local frame (+0xec ..); the contact is freed.
+        bool aim = true;
+        if (!(st[0x1f1] & 2)) {
+          float v1[3], v2[3], v3[3];
+          if (env.ContactTriangle(st + 0xd8, v1, v2, v3)) {  // 0x2b7ace0
+            const float third = Bits(0x3eaaaaab);
+            const float c[3] = {((v1[0] + v2[0]) + v3[0]) * third - P[0], ((v1[1] + v2[1]) + v3[1]) * third - P[1], ((v1[2] + v2[2]) + v3[2]) * third - P[2]};
+            float u2[3];
+            const float len2 = flatten(c, u2);
+            const float m = Mn(len2, Bits(0x3d8f5c29) /* 0.07 */);
+            const float Q[3] = {u2[0] * m + P[0], u2[1] * m + P[1], u2[2] * m + P[2]};
+            Position(actor, pos);  // 0x404400
+            float u3[3] = {Q[0] - pos[0], Q[1] - pos[1], Q[2] - pos[2]};
+            const float len3 = UnitLen(u3);
+            const Mat4 inv = InverseAffine(N);  // 0x3117860
+            Vector(inv, Q, st, 0xec);
+            std::memcpy(u, u3, 12);
+            len = len3;
+            aim = !(len3 > s);
+          }
+          st[0x1f1] |= 2;
+          env.ContactFree(Get<const uint8_t*>(st, 0xd0));
+          Put<uint64_t>(st, 0xd0, 0);
+        }
+        if (!(st[kWsFlags] & 8)) env.MoveDataSet(1), st[kWsFlags] |= 8;
+        if (aim) {
+          Put<float>(st, 0x1dc, -1.0f);
+          escaped = true;
+          step[0] = u[0] * len, step[1] = u[1] * len, step[2] = u[2] * len;
+        } else {
+          step[0] = u[0] * s, step[1] = u[1] * s, step[2] = u[2] * s;
+        }
+      }
+    }
+  }
+  if (common && (st[kWsFlags] & 8) && 0.0f > Get<float>(st, 0x1dc) && !escaped) {
+    env.MoveDataClear(1);  // 0x351fc80(actor, 1)
+    st[kWsFlags] &= 0xf7;
+  }
+  const float face[3] = {facing.x, facing.y, facing.z};
+  env.Move(step, face, dt, true);  // [[state] +0xa8](state, step, facing, dt, 1)
+}
+
 // 0x894a30(state, dt) (BotStateWallFlop::vf10): the function of the state's phase (+0x78: 0 carried to the wall, 1 on the wall, 3 comes off), then 0x891f90, then the
 // velocity into the wall's local frame (a tail jump into 0x893080).
 void WallFlopUpdate(uint8_t* st, float dt, WallFlopEnv& env) {
   switch (int8_t(st[0x78])) {
     case 0: WallFlopCarry(st, dt, env); break;
-    case 1: env.Hold(st, dt); break;
+    case 1: WallFlopHold(st, dt, env); break;
     case 3:
       env.BaseMove(st, dt);
       if (env.ClipOver(st, false, 0)) {
@@ -337,7 +578,7 @@ void WallFlopUpdate(uint8_t* st, float dt, WallFlopEnv& env) {
       break;
     default: break;
   }
-  env.Settle(st);
+  WallFlopSettle(st, env);
   WallFlopToLocal(st, false);
 }
 

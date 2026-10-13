@@ -952,3 +952,21 @@ depend on the button; the WHIP branch holds Y 0.6 + 0.4 + max(--hold, 0.3) s). N
 - The lead's rows: the object column (hero or the ped) is the host's; the wall rows depend on the wall being within the stick's reach (--heading 100 near a wall).
 **Shared files touched**: threat_host.cpp (Send, Post), wam.cpp / wam.h (sendToTargets), webwhip.cpp (post), webshooter.cpp (one line), webblanket.cpp, wallstuck.h, hero_audio.*, conduit.*,
 actor_events.h; tests/host/CMakeLists.txt (conduit.cpp on the targets that include ped_world.h).
+
+## Lead review of round eight (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "do audio alongside all this, I want to judge audio too for these new things". Its commits after its
+merge of main cherry-picked on main (over the spider sense's look), built.
+- [run] 20 exact-name tests pass (threat_audio_host new). No mutant of my own this round (the round's ten are in the code I would
+  have picked from).
+- [run] Live, five sessions recorded with --sound (snd-rb, snd-ped, snd-car, snd-td, snd-dodge, all 20261013-143..): no fatal; every
+  `*_av.mkv` has an audio stream that is not silent (mean -36 .. -28 dB, peaks -12 .. -5 dB); the expected ids are in `audio_posts`:
+  RB b193a923 1, f6401c08 1, b1324838 3, 87b3b6ba 1; ped throw e0e80e59 3, c79bed68 2, 0b02ac1c 1, 598687bf 1, 61e4325b 1; car
+  e0e80e59 6, c79bed68 2, 0b02ac1c 1; takedown 85814901 1, 22bbeaa5 1; dodge faa1f157 14, deb4b101 9, 0893302d 9, 6fb6a587 9,
+  69213c67 15.
+- **I have not heard any of it** (no one has: the lead cannot listen): the counts say what was posted, not how it sounds.
+- To check by ear or in a take: Play_WPN_Web_FullWrap (b1324838) three times at one wall stick (the round's own doubt); the sense's
+  activate 14 times and its loop stop 15 times for 9 warnings; the dodge's 4cd7716e / 3dd26954 did not post (0): the dodges of that
+  run post 2b99dcb7 and a80b34fd (7 each), so those two ids are the perfect dodge's only, or the round's table is wrong there.
+- Not hosted, as the round says: the RB shot's own fire and impact sound (not found in the install's clips, VFX or Conduits), the
+  thrown / yanked enemy's react sounds, the slow motion's start, landing sounds, the car on the web (left silent by choice).

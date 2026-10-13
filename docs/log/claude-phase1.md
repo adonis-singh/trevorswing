@@ -1155,3 +1155,36 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   tch1 hitches.union.spec anim-blend-root2 standalone-engine-init1 standalone-world1 standalone-sys1 abilities-run1.union.spec standalone-ins1 abilities
   -perch2 standalone-desc1 claude_polish_probe dev_attach-1.log standalone-cont1 
 - Running: claude-spidersense (the look as MSM2's; it has GTA), claude-yankport thirty. Next: gunmen that move between their shots.
+
+## 2026-10-13 (44): the night: sound on the clips, the spider sense's look, the wall state's ports
+
+- Merged as 6c4574cac with lead reviews in the workers' logs: claude-spidersense (the look as MSM2's), claude-audio-combat eight (the
+  sounds of the web shots, the web throw, the takedown, the sense and the dodge; threat_check.py --sound), claude-yankport thirty
+  (197dac337: the wall state's hold and settle), claude-rangedtarget twenty-three (e385e06f8: the fire animation's share), the web
+  throw's power 1.5 (the user: "6 is perect." on v3).
+- Feedback folder: with_sound/ (five clips from snd-rb, snd-ped, snd-car, snd-td, snd-dodge of 20261013-143..). None of it heard by
+  anyone yet: lead review of audio-combat eight has the posted ids and what to listen for.
+- **threat_check.py --sound starts its press loop about 9.9 s after the csv and the gunmen start**: in snd-dodge the first seven
+  warned shots hit a hero nobody dodges for (health 500 -> 439) before the first press. I saw it only because I checked the health
+  drops against the shots before leaving the clip in the folder; the delivered cut starts at 10.6 s. To fix in the harness: start the
+  recorder before the peds are armed, or arm them when the loop starts.
+- Running: claude-weblines twelve (the web shots drawn, the web on the body after each hit; it may take GTA). Next: gunmen that move
+  between their shots; the sounds not hosted yet (the RB shot's own, the thrown enemy's reacts, the slow motion's start).
+
+## 2026-10-13 (45): the user on the clips with sound; a take for the web shots' sounds
+
+- The user: "Rest of the videos look good." (the with_sound clips of the web throws, the takedown and the bullet dodge) / "Only other
+  issue is the bullet dodge UI looks a bit too big? It takes up too much of the screen imo." / on the web shots: "web 2 wall audio
+  seems desynced with his actions (or maybe just no audio for the first 2 web shots?) also the ped just stands normally when webbed
+  up?" (docs/feedback/2026-10-13-phase1-clips-05-10.md).
+- The sense's ring and chain at two thirds (threat_look.h: radius 0.46 -> 0.30 m, beads 0.16 / 0.36 -> 0.105 / 0.235 m; the red glow
+  scales with the radius); threat_look_host updated. **Not looked at live yet** (claude-weblines had GTA): the next live run shows it.
+- Take **dev/rbaudio-1** (lead; hit_audio.spec + fight_min.spec, video; plan rb*3, rb*3, rb*1 x3, rb*3 at frames 3343, 3696, 4055,
+  4314, 4954, 5428; 11 HeroWeaponStateFiring entries): it has `src_post` calls on the frames of the shots (3352, 3353, 3357, 3364,
+  3379, 3384 ...), `ak_post_event` and `cond_sound`. I did not decode the ids (they are behind the posts' pointers): for the next
+  audio round, which is: (1) what MSM2 posts at each RB shot and at its hit, from this take, and host it (the user hears nothing on
+  shots one and two); (2) threat_check.py --sound starts pressing 9.9 s late; (3) the web wrap three times, the sense's activate 14
+  times for 9 warnings, the dodge's ids; (4) the thrown enemy's react sounds.
+- F10d (the ped stands normally after web hits one and two) was passed to claude-weblines twelve by message, as recon or a small fix.
+- My mistake: I launched the MSM2 take twice without the lock owner in the unit's environment (`--setenv=MSM2_OWNER=claude`) and once
+  over a failed unit of the same name (`systemctl --user reset-failed` first).
