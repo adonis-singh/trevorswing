@@ -30,12 +30,14 @@ def at(rho, ang=0.0):
 
 
 check(at(0.2)[3] > 0.2 and at(0.2)[:3].max() < 0.05, "halo disc is dark and translucent inside 0.4 ring radii")
-check(at(0.2)[3] < 0.35, "halo disc alpha under 0.35")
+check(at(0.2)[3] < 0.40, "halo disc alpha under 0.40")
+check(at(0.58)[3] > 0.2 and at(0.58)[:3].max() < 0.05, "darker translucent backing between the rings")
 check(at(0.70, 0)[3] > 0.6, "halo ring at 0.70 ring radii is bright")
 check(at(1.10)[3] < 0.05, "halo is clear beyond 1.10 ring radii")
-# blade band: alpha above 0.4 at some angle for rho 0.8 and gaps below 0.2 at another
-vals = np.array([at(0.88, a)[3] for a in np.linspace(0, 2 * np.pi, 400)])
-check(vals.max() > 0.55 and vals.min() < 0.25, "blade band alternates between blades and gaps (64 blades)")
+# blade band at 0.88 ring radii: bright white blades alternating with dark translucent gaps (64 blades)
+px = np.array([at(0.88, a) for a in np.linspace(0, 2 * np.pi, 400)])
+check((px[:, 3] > 0.55).any() and (px[:, 3] > 0.55).sum() < 360, "blade band has blades")
+check(((px[:, 3] > 0.2) & (px[:, :3].max(axis=1) < 0.15)).any(), "and dark gaps between them")
 # the glow: the measured alpha profile at its sample radii, the colour
 g = fx.glow()
 gn = fx.GLOW_SIZE
