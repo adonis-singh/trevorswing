@@ -146,8 +146,8 @@ ClipPlay BotGraph::shown() const {
 // A hit bot: the react graph (msm2/bot_react.h) picks its reactions; the synced reaction follows the hero's synced
 // attack (the move's guest class on the guest anchor), its follow-up (the graph's full body pick) starts at the hero
 // clip's release. A knock up is MSM2's BotStateKnockUp (msm2/bot_react.h, ported: Bot::KnockUp). STAND-IN (enemy.h): the
-// other follow-up states are host motions with their node's values, not MSM2's BotState* code (BotStateHitReactGame's
-// is not hosted yet); a fly back and the fall after a knock up are GTA's ragdoll (Phase).
+// other follow-up states are host motions with their node's values, not MSM2's BotState* code (BotStateHitReactGame, BotStateWallFlop and
+// BotStateKnockUp are the ported states: Bot::hitReact, wallFlop, knockUp); a fly back and the fall after a knock up are GTA's ragdoll (Phase).
 struct HostEnemies::Bot {
     // The exchange boundary (the user's design): MSM2 drives the ped inside a combat exchange (synced reactions,
     // staggers, launches, air juggles); GTA's physics (euphoria ragdoll) takes it at the end of one: Ragdoll on a
@@ -1244,8 +1244,8 @@ void HostEnemies::startClipReaction(Bot& b, const msm2::wam::GraphNode& node, co
         const float l = std::sqrt(to.x * to.x + to.z * to.z);
         if (l > 1e-3f) b.vel = {to.x / l * 10.0f, 2.0f, to.z / l * 10.0f};
     } else if (node.cls == C("BotReactMeleeWallFlopNodeDef")) {
-        // STAND-IN for BotStateWallFlop (OnEnter 0x892850, Update 0x894a30: not ported; it carries the bot's flop clip onto the wall): GTA's ragdoll launched at the
-        // place the hero's move was aimed at (the packet's copy of HeroWAMUser +0x68: HeroStateMeleeIntoCollision's wall point), with the yank's numbers.
+        // STAND-IN for BotStateWallFlop where the packet has no wall (wallFlopReact hosts the state when it has one): GTA's ragdoll launched at the place the hero's move
+        // was aimed at (the packet's copy of HeroWAMUser +0x68: HeroStateMeleeIntoCollision's wall point), with the yank's numbers.
         uint8_t place[0x28];
         if (b.packet.ReadCustom(msm2::melee::kCdUser68, place, sizeof place)) {
             const Vec3 to = DefGet<Vec3>(place, 0xc) - Pos(b.world);
