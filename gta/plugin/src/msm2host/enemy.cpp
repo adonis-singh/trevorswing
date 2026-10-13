@@ -34,6 +34,14 @@ constexpr uint32_t kSyncJoint = 0xbc899af4;  // crc32_name("sync"): 0x369cad0's 
 
 Vec3 Pos(const Mat4& m) { return {m.r[3].x, m.r[3].y, m.r[3].z}; }
 void SetPos(Mat4& m, const Vec3& p) { m.r[3] = {p.x, p.y, p.z, 1.0f}; }
+Mat4 At0() {
+    Mat4 m{};
+    m.r[0] = {1.0f, 0.0f, 0.0f, 0.0f};
+    m.r[1] = {0.0f, 1.0f, 0.0f, 0.0f};
+    m.r[2] = {0.0f, 0.0f, 1.0f, 0.0f};
+    m.r[3] = {0.0f, 0.0f, 0.0f, 1.0f};
+    return m;
+}
 // The matrix with its rotation reduced to a yaw about +Y (the bot's root stays upright; its pose leans in the clip).
 Mat4 Upright(const Mat4& m) {
     Vec3 f{m.r[2].x, 0.0f, m.r[2].z};
@@ -147,7 +155,8 @@ struct HostEnemies::Bot {
     // standing (an exchange that ends without a knockdown).
     // Managed: the guest of a synced move of the hero's manager (syncBegin .. syncEnd): its transform is the manager's.
     // Carried: on the hero's web (carryBegin .. carryThrow): its transform is the web throw's (carryPlace).
-    enum class Phase { Waiting, Synced, KnockUp, HitReact, Done, Ragdoll, Managed, Carried };
+    // Tense: BotStatePlayAnim's StandToTense, the turn an unaware bot makes to a web shot's shooter (webTense): the clip's root motion turns it, then GTA's AI has it again.
+    enum class Phase { Waiting, Synced, KnockUp, HitReact, Done, Ragdoll, Managed, Carried, Tense };
     int ped;
     BotGraph graph;
     std::unique_ptr<ClipSink> sink;
@@ -193,6 +202,7 @@ struct HostEnemies::Bot {
     size_t clipIdx = 0;
     float clipT = 0.0f;
     bool endRagdoll = false;
+    float tenseWarp = 1.0f;  // Tense: the factor on the clip's turn (webTense)
     bool pinned = false;  // stuck to a wall: the wall state has the body and its clips, and the reaction does not end
     bool flung = false;   // a fly back that continues the synced clip: the clip's root motion is the flight (startReaction)
     // BehaviorBotReactGraph's image for the fly back's executor (flyBack): it keeps the last fly back's damage hash (+0x3d0) and its repeat count (+0x3cc).
@@ -255,6 +265,15 @@ struct PedPauseEnv final : msm2::hitpause::Env {
     void PostUpdate() override {}
 };
 PedPauseEnv pauseEnv_;
+// StandToTense's clip group (the hunter's tsag: 0x4548da6 kDirection x kGripStyle, five entries: c000 / r090 / r180 / l090 / l180 of the unarmed thug) is picked by the
+// graph's tags; a bot that leaves the state for another gives them back, the next class picks by its own.
+constexpr uint32_t kTagDirection = 0x4548da6, kTagGripStyle = 0x2b3256bf, kGripStyleNeutral = 0x56cd1468;
+constexpr uint32_t kDirectionNorth = 0x3444af63, kDirectionEast = 0xeef2044b, kDirectionWest = 0x13eb3383, kDirectionSouthEast = 0x609b31a4, kDirectionSouthWest = 0x9d82066c;
+void EndTense(HostEnemies::Bot& b) {
+    if (b.phase != HostEnemies::Bot::Phase::Tense) return;
+    b.graph.graph().SetTag(kTagDirection, 0);
+    b.graph.graph().SetTag(kTagGripStyle, 0);
+}
 std::vector<uint8_t> ReadFile(const std::string& p) {
     std::FILE* f = std::fopen(p.c_str(), "rb");
     if (!f) throw std::runtime_error("enemy: cannot read " + p);
@@ -1240,9 +1259,11 @@ void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet, co
     const msm2::bot::ReactResult r = react_.Incoming(ctx, rw);
     if (r.synced) throw std::logic_error("enemy: a synced reaction on DamageIncoming is not hosted");
     if (r.response) {
+        EndTense(*b);
         b->fight = true;
         b->phase = Bot::Phase::Done;
     } else if (r.attack) {
+        EndTense(*b);
         startReaction(*b, *r.attack, hero_);
     }
 }
@@ -1261,6 +1282,7 @@ void HostEnemies::webWall(int ped, const uint8_t* request) {
         b->world = world_->pedMatrix(ped);
         b->taken = true;
     }
+    EndTense(*b);
     b->pending = b->joined = false;
     b->move = nullptr;
     b->clips.clear();
@@ -1285,7 +1307,7 @@ bool HostEnemies::webImpact(int ped, const Vec3&) {
     const bool fresh = !slot;
     if (fresh) slot = std::make_unique<Bot>(ped, anim_);
     Bot& b = *slot;
-    if (!fresh && b.phase != Bot::Phase::Waiting && b.phase != Bot::Phase::Done) return false;  // the bot is in a reaction of the hero's: that one stays
+    if (!fresh && b.phase != Bot::Phase::Waiting && b.phase != Bot::Phase::Done && b.phase != Bot::Phase::Tense) return false;  // the bot is in a reaction of the hero's: that one stays
     const msm2::melee::DamagePacket kept = b.packet;
     b.packet = {};
     b.packet.type = 0;
@@ -1309,7 +1331,70 @@ bool HostEnemies::webImpact(int ped, const Vec3&) {
     }
     b.pending = b.joined = false;
     b.move = nullptr;
+    EndTense(b);  // the third hit's reaction takes the bot from its StandToTense (dev/webopen-1 3444: HitReactGame 33 frames into the clip)
     startReaction(b, *r.attack, hero_);
+    return true;
+}
+
+// The first web hit on a bot that has not noticed the hero: MSM2's BehaviorConfirming (OnEnter 0x501e90; also 0x503f90, 0x504660) starts BotStatePlayAnim with the class StandToTense
+// at a random speed 0.9 + 0.3 u (u the 24-bit draw, 0x3299999d and 0x3f666666) and blend -1 (dev/webopen-1 3411, dev/webshot-4 3962, dev/webshot-5 4083: the same frame as the hit
+// or two after, speeds 0.905 / 1.164 / 1.158). The class's clip group is picked by the graph's kDirection: the five turns of the unarmed thug (c000, r090, r180, l090, l180).
+// OURS: what sets that tag is not read (BotStatePlayAnim's OnEnter 0x330c920 sets none); the three takes show the 180 turns for a shooter 144, 136 and 144 degrees off the bot's
+// front, toward him, so the host picks the turn nearest the shooter's angle (the boundaries at 45 and 135 degrees) and the grip style neutral (the unarmed clips). The clip's root
+// motion turns the bot (dev/webshot-4: 3 degrees a frame at the steadiest, 74 degrees by the third hit's reaction). The state holds to the clip's end; a second web hit finds the
+// ped aware and does nothing (the takes: no state at taps 2); the third (the effect) hands over to webImpact's reaction. After the clip GTA's AI has the ped (it has been hit:
+// aware, so in the fight as the World has it).
+bool HostEnemies::webTense(int ped, const Vec3& shooter) {
+    if (!world_) throw std::logic_error("enemy: a web tense before the first enemy frame");
+    auto& slot = bots_[ped];
+    const bool fresh = !slot;
+    if (fresh) slot = std::make_unique<Bot>(ped, anim_);
+    Bot& b = *slot;
+    if (!fresh && b.phase != Bot::Phase::Waiting && b.phase != Bot::Phase::Done) return false;
+    if (!b.taken) {
+        b.world = world_->pedMatrix(ped);
+        world_->takePed(ped);
+        b.sink = world_->pedClips(ped);
+        b.taken = true;
+    }
+    b.pending = b.joined = false;
+    b.move = nullptr;
+    const Vec3 front{b.world.r[2].x, 0.0f, b.world.r[2].z}, right{b.world.r[0].x, 0.0f, b.world.r[0].z};
+    const Vec3 to = shooter - Pos(b.world);
+    // Toward the matrix' first row positive: MSM2's axes are right handed (x right of a viewer looking along -z), so that row is the bot's LEFT when it faces +z, and the
+    // West clips turn toward it (dev/webshot-4: the yaw grew toward r[0] with the shooter on that side; the baked l180 turns that way, r180 away).
+    const float angle = std::atan2(to.x * right.x + to.z * right.z, to.x * front.x + to.z * front.z) * 57.29578f;
+    const float a = std::fabs(angle);
+    const uint32_t direction = a < 45.0f ? kDirectionNorth : a < 135.0f ? (angle > 0.0f ? kDirectionWest : kDirectionEast) : (angle > 0.0f ? kDirectionSouthWest : kDirectionSouthEast);
+    b.graph.graph().SetTag(kTagDirection, direction);
+    b.graph.graph().SetTag(kTagGripStyle, kGripStyleNeutral);
+    constexpr uint32_t kScaleBits = 0x3299999d, kBaseBits = 0x3f666666;  // the requester's constants: 0.3 / 2^24 and 0.9
+    float scale, base;
+    std::memcpy(&scale, &kScaleBits, 4);
+    std::memcpy(&base, &kBaseBits, 4);
+    const float speed = float(rng_() & 0xffffffu) * scale + base;
+    b.graph.request(ClassHash(*anim_.data, "StandToTense"), -1.0f);
+    b.graph.advance(0.0f);
+    b.graph.graph().SetRate(speed, 0);
+    // OURS, from the takes: the natural StandToTense turns end facing the hero (dev/webshot-4 5167: needed 80 degrees, turned 79; 3679 needed 83, turned 83; heading 0, 1 and -8
+    // off the hero 99 frames on), though the clip's own turn is a fixed amount: the turn is scaled to the angle the shooter is off (a variant that turns at all, in his direction).
+    b.tenseWarp = 1.0f;
+    if (const ag::Instance* in = b.graph.current(); in && in->duration > 0.0f) {
+        constexpr int kPieces = 16;
+        float total = 0.0f;
+        for (int i = 0; i < kPieces; ++i) {
+            Mat4 m = At0();
+            const auto step = b.graph.rootMotion(*in, in->duration * float(i) / kPieces, in->duration * float(i + 1) / kPieces);
+            RootStep(m, {step.q, {0.0f, 0.0f, 0.0f}});
+            total += std::atan2(m.r[2].x, m.r[2].z) * 57.29578f;
+        }
+        if (std::fabs(total) >= 20.0f && total * angle > 0.0f) b.tenseWarp = std::fmin(std::fabs(angle / total), 1.5f);
+    }
+    ++picks_[msm2::wam::Crc32Name("StandToTense")];
+    b.clips.clear();
+    b.death.reset();
+    b.endRagdoll = b.flung = b.pinned = false;
+    b.phase = Bot::Phase::Tense;
     return true;
 }
 
@@ -1323,6 +1408,7 @@ SyncedActor* HostEnemies::syncBegin(int ped, uint32_t guestClass, uint32_t direc
         b->world = world_->pedMatrix(ped);
         b->taken = true;
     }
+    EndTense(*b);
     b->pending = b->joined = b->pinned = false;
     b->move = nullptr;
     b->vel = {};
@@ -1609,6 +1695,7 @@ void HostEnemies::carryBegin(int ped, uint32_t cls) {
         b->world = world_->pedMatrix(ped);
         b->taken = true;
     }
+    EndTense(*b);
     b->pending = b->joined = b->pinned = b->driven = false;
     b->move = nullptr;
     b->vel = {};
@@ -1805,6 +1892,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
         // The join: the hero clip at its SyncedAnimImpactEvent (the guest's t40 in dev/enemyreact-3's managers), where
         // the react graph's DamageImpact run (0x4c76e0) picks the synced reaction and its follow-up.
         if (b.pending && guest && hero.attack && hero.impact <= hero.time + hero.lead) {
+            EndTense(b);
             b.pending = false;
             ++joins_;
             msm2::bot::ReactContext ctx;
@@ -2084,6 +2172,18 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 }
                 break;
             }
+            case Bot::Phase::Tense:
+                // BotStatePlayAnim: the clip's root motion moves and turns the bot; the state ends with the clip.
+                {
+                    msm2::pose::Root step = b.graph.frameRoot();
+                    if (b.tenseWarp != 1.0f) step.q = msm2::QuatSlerp({0.0f, 0.0f, 0.0f, 1.0f}, step.q, b.tenseWarp);
+                    SetPos(b.world, RootStep(b.world, step));
+                }
+                if (in->phase >= 1.0f) {
+                    EndTense(b);
+                    b.phase = Bot::Phase::Done;
+                }
+                break;
             case Bot::Phase::Carried:
                 b.world = CarriedWorld(b.hold, Pos(b.graph.joint(*in, in->Time(), kPelvisJoint)));
                 break;

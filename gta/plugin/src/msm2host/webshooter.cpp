@@ -1512,6 +1512,9 @@ struct HostWebShooter::Impl {
         StatusEnv env(*this);
         sh::BuildEvent(a, ev->e, 0.0f, status, env);
         queued.push_back(std::move(ev));
+        // A ped that has not noticed the hero turns to the shooter at the first hit (MSM2: BotStatePlayAnim StandToTense, requested by the bot's BehaviorConfirming; the
+        // hits after find it aware, as the takes' second taps do nothing). Before the World marks the ped as struck.
+        if (const WorldPed* p = this->ped(ped); f->guests && p && !p->aware) f->guests->webTense(ped, heroPos());
         f->world->webImpact(ped, dir);
         webHits.push_back({ped, at});
     }
