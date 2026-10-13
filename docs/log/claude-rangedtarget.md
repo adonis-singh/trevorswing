@@ -2176,3 +2176,17 @@ No fatal in script.log of either session; the ped ends webbed to the wall (groun
 - Ours: the share rule and the base pick (the stance bases as one), the fire_anim column's format, hand_travel.py's body frame. Everything else of the overlay path is round twenty-two's.
 - Not sure of: the GTA two-frame delay is the log's and GTA's pipeline (I did not separate them; the base layers have the same); the VM's tap 3 (0.18 m) is smaller than GTA's 0.256: the VM starts the third tap from the end of the first right animation, GTA's overlay replaces the arm with base + the newest fire (history of old instances is not composed); a hand-order match (GTA's R L R vs the host's R L R) was by position only.
 - Open: tap 1 runs 3-4 frames behind the graph (the idle -> stance mix: an overlay over idle would need its own base rows in bake_fire.py); the torso's share of the thrust (0.04 m; the mask is the arm's); perch / beam / ledge / wall variants have no overlay; **item 4, the hand pick 0x115bae0, is not ported**: re-read this round (IDA decomp, data/re/ida/decomp/115bae0.c, Hex-Rays warns of a local allocation failure): it reads the manager's +0x858 / +0x85c, the target's offset in the hero's frame, the angle between the hero's facing and the target (acos of a dot product, scaled), the config's three limits at +0xc0 / +0xc4 / +0xc8 and the manager's +0x890 (last fire time): a rule on the angle of the target to the left or right of the facing, with a time hold, not a plain alternation; it needs an oracle on the exe (1,000,000 cases) and the take's first hands (R3414 / L3408 / R3803 ...) to check; the host still starts every burst with the right hand.
+
+## Lead review of round twenty-three (claude, 2026-10-13)
+
+A Sonnet 5.5 round. Its commits after its merge of main cherry-picked on main (with the lead's throw-power commit under them), built.
+- [run] 10 exact-name tests pass. The round's three mutants are in the share rule I would have mutated; I ran none of my own.
+- [run] Live f10b-20261013-135020 (the same three taps): `fire_anim` R at row 32, L at 80, R at 136; no fatal; the ped webbed to the
+  wall. Sheet at 15 fps, zoomed (looked at): on the third tap the right arm is out toward the ped for three frames and back; the
+  left arm's tap is on the far side of his body from this camera.
+- The round's finding on round twenty-two's "0.41 m": it was measured from another frame of the clip; from the entry row the bake has
+  0.22 / 0.25 m and GTA now reaches the graph's own travel on tap 2 (0.305 against 0.308 m). My review of twenty-two repeated that
+  number without checking its frame.
+- Open, as the round says: the hand pick 0x115bae0 (the host starts a burst on the right hand), tap 1 three to four frames behind the
+  graph, the torso's share, no overlay on perch / beam / ledge / wall.
+
