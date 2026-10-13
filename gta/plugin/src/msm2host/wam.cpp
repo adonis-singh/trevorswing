@@ -381,7 +381,8 @@ struct HostWam::JustFrameEnv final : msm2::justframe::Env {
 
 // The hit effects' start of a move (0x103a570 after the anim camera's request): nothing unless one of the move's targets resolves. What 0x9d36c0 reads of the
 // hero's current clip is taken here: its MeleeCameraTrackJointEvent, else its SyncedAnimImpactEvent (time, level). UseNamedEntry's Name is taken as the
-// payload's value (no clip of Peter's sets it: not checked).
+// payload's value (no clip of Peter's sets it: not checked). dev/hitfx-2: 7 of 98 starts find a track event (Air_To_Ground_Attack's, 0.433 s before its
+// impact at 0.5, ImpactLevel Heavy); Combo_Ender_Railing_v1's clip has one at 0 s without a payload, which is why its lens kick starts with the move.
 void HostWam::hitFxStart(uint32_t move, const wam::WamMove& m) {
     bool target = false;
     for (int32_t i = 0; i < m.targetCount && i < 2; i++) target = target || actor(m.targets[i]) != nullptr;
@@ -404,6 +405,7 @@ void HostWam::hitFxStart(uint32_t move, const wam::WamMove& m) {
     if (!track.empty()) {
         const auto data = hero_.animEventData(h, kTrackJointEvent);
         op.in.trackEvent = true, op.in.eventTime = track[0];
+        op.in.trackLevel = 1;  // the event's own defaults (vf10 0x20f4fd0): UseNamedEntry 0, no Name, ImpactLevel kImpact_Light; a payload names what differs
         if (!data.empty()) {
             op.in.useNamedEntry = field(data[0], 0x032d7e07, &v) && v != 0;                  // UseNamedEntry
             if (field(data[0], 0x6eb3beb6, &v)) op.in.trackName = v;                         // Name

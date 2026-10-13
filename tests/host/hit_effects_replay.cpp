@@ -61,6 +61,25 @@ int main(int argc, char** argv) {
     const msm2::assets::Archives archives(argv[2]);
     const hf::Config combat = LoadHitEffectsConfig(archives);
     const hf::Config follow = LoadHitEffectsConfig(archives, "configs/camera/camera_follow_camera_hit_effects.config");
+    namespace ag = msm2::animgraph;
+    const auto graph = ag::Data::Load(std::string(argv[1]) + "/../anim/graph/peter.tsag");
+    const auto clipsOf = [&](uint32_t cls) {
+        std::vector<const ag::ClipDef*> out;
+        const auto def = graph->classes.find(cls);
+        if (def == graph->classes.end()) return out;
+        const auto add = [&](const ag::ClipDef& d) {
+            if (d.kind == ag::ClipDef::Clip && std::find(out.begin(), out.end(), &d) == out.end()) out.push_back(&d);
+        };
+        for (size_t o = 0; o + 4 <= def->second.blob.size(); o += 4) {
+            const auto clip = graph->clips.find(rd<uint32_t>(def->second.blob.data(), o));
+            if (clip == graph->clips.end()) continue;
+            add(clip->second);
+            for (const ag::GroupEntry& g : clip->second.group)
+                for (uint32_t v : g.variants)
+                    if (graph->clips.count(v)) add(graph->clips.at(v));
+        }
+        return out;
+    };
     const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"hfx_move", "hfx_arm", "hfx_update", "hfx_turn", "nav_hero", "sam_solve"});
 
     // ---- the config each component holds (hfx_move's dump of [component +0x48]) against the install's with the class defaults
@@ -156,27 +175,8 @@ int main(int argc, char** argv) {
     // variants all count: the take has no pick), the event times the baked graph data's (a fraction of the duration in 16 bits: compared to 0.1 ms). Two
     // classes play scaled (the take's time is the instance's, not the clip's) and one finds no event in the take: counted apart, docs/re/hit-effects.md 10.
     {
-        namespace ag = msm2::animgraph;
-        const auto graph = ag::Data::Load(std::string(argv[1]) + "/../anim/graph/peter.tsag");
         std::map<uint64_t, uint32_t> classAt;
         for (const auto& c : rec.calls("sam_solve")) classAt[c.frame] = ts::at<uint32_t>(c.post_dump("mgr"), 0x4c + 0x3c);
-        const auto clipsOf = [&](uint32_t cls) {
-            std::vector<const ag::ClipDef*> out;
-            const auto def = graph->classes.find(cls);
-            if (def == graph->classes.end()) return out;
-            const auto add = [&](const ag::ClipDef& d) {
-                if (d.kind == ag::ClipDef::Clip && std::find(out.begin(), out.end(), &d) == out.end()) out.push_back(&d);
-            };
-            for (size_t o = 0; o + 4 <= def->second.blob.size(); o += 4) {
-                const auto clip = graph->clips.find(rd<uint32_t>(def->second.blob.data(), o));
-                if (clip == graph->clips.end()) continue;
-                add(clip->second);
-                for (const ag::GroupEntry& g : clip->second.group)
-                    for (uint32_t v : g.variants)
-                        if (graph->clips.count(v)) add(graph->clips.at(v));
-            }
-            return out;
-        };
         constexpr uint32_t kParkourAttack = 0x51f36990, kAirToGroundAttack = 0xd37b0c4e, kEnderRailing1 = 0x073a0a25;
         int n = 0, same = 0, scaled = 0, noEvent = 0, bad = 0, unknown = 0, withTrack = 0, twoImpacts = 0;
         std::map<uint32_t, int> seen;
@@ -345,7 +345,52 @@ int main(int argc, char** argv) {
     // block +0x5b0 with the quaternion +0x5b4 and position +0x5c4 of the first, +0x5d4 / +0x5e4 of the second). The first is the hero graph's root
     // from the clip's start (pose::ControllerRoots::fromStart), the second the identity on every call of the take. The joint as read is the image's +0x94.
     if (argc <= 3) {
-        const ts::Recording rec2 = ts::Recording::load(std::string(argv[1]) + "/dev/hitfx-2", {"hfx_track", "hfx_ctl"});
+        const ts::Recording rec2 = ts::Recording::load(std::string(argv[1]) + "/dev/hitfx-2", {"hfx_track", "hfx_ctl", "hfx_arm", "hfx_find", "hfx_find_track", "sam_solve"});
+        // ---- 0x9d36c0's two event lookups (hfx_find_track / hfx_find: 0x3256dd0's result at its return, mid-function): the clip's MeleeCameraTrackJointEvent
+        // when it has one, else its SyncedAnimImpactEvent. Against the baked clip events: the impact time (+0xdc) is the first track event's time, else the
+        // first impact event's. Until the graph data carries the track event (anim/graph_data.py lists 0x9ea2ec8c as asked and not carried), a start
+        // that found one cannot be compared and is counted.
+        {
+            std::map<uint64_t, uint32_t> classAt;
+            for (const auto& c : rec2.calls("sam_solve"))
+                if (c.post) classAt[c.frame] = ts::at<uint32_t>(c.post_dump("mgr"), 0x4c + 0x3c);
+            std::map<uint64_t, bool> trackAt, impactAt;
+            for (const auto& c : rec2.calls("hfx_find_track")) trackAt[c.frame] = c.pre_regs().rax != 0;
+            for (const auto& c : rec2.calls("hfx_find")) impactAt[c.frame] = c.pre_regs().rax != 0;
+            int n = 0, byTrack = 0, byImpact = 0, neither = 0, trackSame = 0, trackNotBaked = 0, impactSame = 0, bad = 0, unknown = 0;
+            for (const auto& c : rec2.calls("hfx_arm")) {
+                if (!c.pre || !c.post || (c.post_regs().rax & 0xff) == 0) continue;
+                const Image after = ImageOf(c.post_dump("comp"));
+                const float take = rd<float>(after.data(), hf::kImpactTime);
+                const bool track = trackAt.count(c.frame) && trackAt[c.frame], impact = !track && impactAt.count(c.frame) && impactAt[c.frame];
+                ++n, byTrack += track, byImpact += impact, neither += !track && !impact;
+                const auto at = classAt.find(c.frame + 1);
+                const std::vector<const ag::ClipDef*> clips = at == classAt.end() ? std::vector<const ag::ClipDef*>{} : clipsOf(at->second);
+                if (clips.empty()) {
+                    ++unknown;
+                    continue;
+                }
+                bool same = false, baked = false;
+                for (const ag::ClipDef* d : clips)
+                    for (const auto& e : d->events) {
+                        if (e.type != (track ? 0x9ea2ec8cu : msm2::animimpact::kImpactEvent)) continue;
+                        baked = true;
+                        same = same || std::fabs(float(e.time) / 65535.0f * d->duration - take) <= 1.0e-4f;
+                        if (!track) break;  // the first impact event of the clip
+                    }
+                if (!track && !impact) same = take == 0.0f;
+                if (track && !baked) ++trackNotBaked;
+                else if (same) (track ? trackSame : impactSame)++;
+                else if (bad++ < 6)
+                    std::printf("   dev/hitfx-2 start at frame %llu, class %08x: the take's impact time %.4f is not the clip's %s event\n", (unsigned long long)c.frame, at->second, take,
+                                track ? "track" : "impact");
+            }
+            std::printf("   dev/hitfx-2 0x9d36c0: %d starts: %d found a track joint event (%d equal the baked event, %d of a clip whose track event the graph data does not carry), "
+                        "%d found an impact event (%d equal the clip's first), %d neither; %d differ, %d without a class\n", n, byTrack, trackSame, trackNotBaked, byImpact, impactSame,
+                        neither, bad, unknown);
+            Check(n > 50 && bad == 0 && unknown == 0, "0x9d36c0's impact time on dev/hitfx-2 is the event its lookups found (" + std::to_string(trackSame + impactSame) + " of " +
+                                                         std::to_string(n) + " starts compared, " + std::to_string(bad) + " differ)");
+        }
         std::map<uint64_t, std::vector<ts::Call>> ctlAt;
         int ctlPre = 0, ctlPost = 0;
         for (const auto& c : rec2.calls("hfx_ctl")) {

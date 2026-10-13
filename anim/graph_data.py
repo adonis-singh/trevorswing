@@ -113,6 +113,10 @@ EVENT_TYPES = {
     0x36671470,  # AllowStopTurnEvent, JumpLand's motion prologue range and its subscription (0x12e6e50)
     0x737A70AB,  # AnimMeleeDamageEvent, HeroStateMeleeAirLocal vf39 0x1244e60 (the clip end)
     0x5C8C0EC0,  # SyncedAnimImpactEvent, vf39's clip end without a damage range
+    # MeleeCameraTrackJointEvent (UseNamedEntry 0x032d7e07, Name 0x6eb3beb6, ImpactLevel 0xb2dda91f): the camera hit effects' start 0x9d36c0 takes it
+    # before the impact event (HostWam::hitFxStart). dev/hitfx-2: found on 7 of 98 starts (Air_To_Ground_Attack's at 0.433 s); Combo_Ender_Railing_v1 has
+    # one at 0 s without a payload (docs/re/hit-effects.md section 10).
+    0x9EA2EC8C,
     0x34D4F71D,  # MeleeAirFallNoTargetEvent, vf39's fall time without a target
     # HeroStateMeleeSynced / HeroStateMeleeBase (port/state/melee_synced.cpp, HostMeleeSynced): vf26's ranges and the
     # clip's gravity events vf40 / vf41 take.
@@ -255,7 +259,6 @@ ASKED_NOT_CARRIED = {
     0x8CFD8F70,  # HeroTriggerIronArmsDeployEvent (fall_proc_enter.cpp)
     0x538E3489,  # HitPauseUpdateEvent (hit_pause.h)
     0x88004466,  # JumpCycleEndEvent (fall_proc.cpp)
-    0x9EA2EC8C,  # MeleeCameraTrackJointEvent (hit_effects.h, wam.cpp)
     0x199F7629,  # SpiderSenseWarningStopEvent (spider_sense.cpp)
     0x57180D87,  # StopJumpEvent (synced_throw_run.cpp)
     0x5DD4E5A5,  # SyncedAnimPreserveMotionEvent (syncanim/participant.cpp)
