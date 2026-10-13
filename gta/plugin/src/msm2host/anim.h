@@ -59,6 +59,7 @@ private:
     const char* clip_ = nullptr;
     std::string blendDicts_[3], blendClips_[3];  // the graph blend playing; dict_ / clip_ point at the first
     uint32_t blendFilters_[3] = {};  // each priority's bone filter: the fire animations' overlays hold the top priorities (fire_overlay.h)
+    const char* note_ = "-";  // what the last update() did (status())
     int overlays_ = 0;               // the overlays in the playing task
     std::string overlayClip_ = "-", overlayWhy_ = "-";  // the first overlay's clip, and why a fire animation has none (status())
     float blendWeights_[3] = {}, blendPhases_[3] = {};

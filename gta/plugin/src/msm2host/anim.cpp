@@ -81,6 +81,7 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing, float d
     entryLeft_ = std::max(0.0f, entryLeft_ - dt);
     if (!onGraph(a.move)) {
         handle_ = 0;
+        note_ = "off_graph";
         return;
     }
     // Each instance's share of the layer pose: Graph::Advance blends instance k onto the ones before it at its entry
@@ -90,12 +91,16 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing, float d
         float phase, weight, rate;
     };
     const std::vector<ClipPlay> layer = swing.layer();
-    if (layer.empty()) return;  // the graph composed no new pose this frame: the playing clips stay
+    if (layer.empty()) {  // the graph composed no new pose this frame: the playing clips stay
+        note_ = "no_new_pose";
+        return;
+    }
     // MSM2 mode's first frame: the graph composed it before the entered state set its variables (Idle's grid at X 0,
     // Lean 0, then X 0.5, Lean 0.7 from the next frame). A task for it was replaced by the next frame's, and each task
     // GTA starts jumps on its first blend frame (claude-swap: 0.15 m twice on the right hand). GTA's pose stays.
     if (!clip_ && !entryHeld_) {
         entryHeld_ = true;
+        note_ = "entry_held";
         return;
     }
     std::vector<Slot> slots;
@@ -113,7 +118,11 @@ void AnimDriver::update(const AnimState& a, const GraphSwingAnim& swing, float d
         }
         rest *= 1.0f - f;
     }
-    if (slots.size() > 3) return stack(swing);
+    if (slots.size() > 3) {
+        note_ = "stack";
+        return stack(swing);
+    }
+    note_ = "layered";
     // The fire animations' overlays take the top priorities (at most two: one per hand); the base keeps its heaviest clips on the
     // priorities left, at shares that sum to 1 again.
     std::vector<FirePlay> over = swing.fire();
@@ -223,8 +232,8 @@ void AnimDriver::stop() {
 
 std::string AnimDriver::status() const {
     char buf[384];
-    snprintf(buf, sizeof buf, "anim=%s:%s anim_plays=%d fire_overlays=%d fire_clip=%s fire_why=%s", dict_ ? dict_ : "-", clip_ ? clip_ : "-",
-             plays_, overlays_, overlayClip_.c_str(), overlayWhy_.c_str());
+    snprintf(buf, sizeof buf, "anim=%s:%s anim_plays=%d anim_note=%s fire_overlays=%d fire_clip=%s fire_why=%s", dict_ ? dict_ : "-",
+             clip_ ? clip_ : "-", plays_, note_, overlays_, overlayClip_.c_str(), overlayWhy_.c_str());
     return buf;
 }
 
