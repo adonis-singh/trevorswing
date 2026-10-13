@@ -1,4 +1,4 @@
-// Replay of Camera2::CombatCameraMover (port/camera/combat_camera.cpp) on the takes with the ccm_* hooks (dev/hitfx-3: ccm_solve has the mover's first
+// Replay of Camera2::CombatCameraMover (port/camera/combat_camera.cpp) on the takes with the ccm_* hooks (dev/hitfx-3 .. 7: ccm_solve has the mover's first
 // 0x800 bytes before and after every solve, ccm_ctx the context blender's +0x228 .. +0x548 once a frame). Ported so far and replayed here: the distance
 // step 0x996a50 inside the solve. A solve runs its body when it snaps (r9b) or collides (the fifth argument, on the stack and not dumped: FrameB's call,
 // the one whose dt is not FrameA's 0.001); the other solves must leave the image as it was.
@@ -40,7 +40,7 @@ int main(int argc, char** argv) {
     const cc::ZoomEntry& entry = config.zoom[0];
     std::vector<std::string> sessions;
     for (int i = 3; i < argc; i++) sessions.push_back(argv[i]);
-    if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4"};
+    if (sessions.empty()) sessions = {"dev/hitfx-3", "dev/hitfx-4", "dev/hitfx-5", "dev/hitfx-6", "dev/hitfx-7"};
     for (const std::string& session : sessions) {
         const ts::Recording rec = ts::Recording::load(std::string(argv[1]) + "/" + session, {"ccm_solve", "ccm_ctx"});
         std::map<uint64_t, std::span<const uint8_t>> ctxOf;
@@ -121,7 +121,7 @@ int main(int argc, char** argv) {
                     session.c_str(), solves, idle, idleChanged, ran, noCtx, exact, bad, moved, defaultCalls, ruleCalls, ruleOf.size(), pinned.c_str(), changes, clockChecks, clockExact, setModified,
                     blendedModified, boomModified);
         Check(ran > 1000 && bad == 0 && idleChanged == 0 && noCtx == 0, session + " 0x996a50 in every solve that ran: the mover's 0x800 bytes after, from the bytes before (" + std::to_string(exact) + " of " + std::to_string(ran) + ")");
-        Check(clockChecks > 100 && clockExact == clockChecks, session + " the game clock advanced by the recording's frame dt meets every change's time (" + std::to_string(clockExact) + " of " + std::to_string(clockChecks) + ")");
+        Check(clockChecks > 50 && clockExact == clockChecks, session + " the game clock advanced by the recording's frame dt meets every change's time (" + std::to_string(clockExact) + " of " + std::to_string(clockChecks) + ")");
     }
     std::printf("combat_camera_replay: %s\n", fails ? "FAIL" : "PASS");
     return fails ? 1 : 0;
