@@ -3887,3 +3887,42 @@ built. [run] 24 exact-name tests pass. No mutant of my own this round (the round
 - The round's own list of what is [ours] in both states stands (the knockback executor 0x4b93b0 and the solve 0x28c9600 not ported;
   the phase 0 -> 1 switch, the contact and the state's end by observation). Not live-checked: the four-press variant, a wall that
   is a GTA entity, the generic ground react.
+
+## Round thirty-three (Sonnet): the webbed enemy's pose
+
+The user's note (2026-10-13): "Also the ped still doesn't curl up like they do in msm." Findings with the table per moment: docs/re/enemy-react.md "Round thirty-three". Evidence marks: [run] a command's output read, [read] code or data read.
+
+### 1. What MSM2 shows on a webbed bot [run: scratch readers over rec.bin (data/scratch/claude-yankport/tl.py, pp.py, not kept), stills cut from the takes' videos and LOOKED at]
+- dev/webopen-1 (video, bot hooks), frames n = FRAME record index (frame index - 2861), video time n / 60 s. The unaware hunter 22994c00 at 15 m (stills 540 .. 880 zoomed 4x, data/scratch/claude-yankport/wo1/s_open1a.png, s_open1b.png):
+  hit 1 (n 548) the web shell grows on his torso as he walks; BotStatePlayAnim StandToTense from 550 (the turn, 572 .. 578 he is side on); hit 2 (566) nothing new; hit 3 (583): HitReactGame at 583,
+  `effect_enter` and `anim_request_bot` class 0x5ebf400e (React_Webbed_Partial) in the same frame; the web burst hides him 590 .. 612; BotStateWebStruggle from 645 (+62) to 850, then
+  BotStatePlayAnim StandToAggro (0x3b9763d3). In the struggle (stills 660 .. 800): he stands with the web shell over his chest and both arms held in front of it, head tipped back, the
+  torso swaying, once an arm swings out (760, 800): no crouch, no curl; the web shell is what hides the arms. A second bot (6774 hit 3, struggle 6837 .. 6912, then BotStateFace) the same states.
+- The struggle's classes: `bot_setstate`'s params of BotStateWebStruggle (645 and 6837): React_WebStun_Intro (0xb790f8d9), React_WebStun (0xff2c3f29), React_WebStun_Outro (0xbfc8dde7) at +0x2c / +0x30 / +0x34, all
+  layer 0 and already in the bake (31, 76 and 106 frames); the loop's duration +0x58: 1.5 s and 3.0 s.
+- dev/webwall-1 (video, 7.6 m, no bot hooks; stills 1137 .. 1440, s_ww_a.png / s_ww_b.png): hit 1 ~1206: the shell on his back, he walks; 1220 .. 1240 he turns (StandToTense), arms hanging; 1248 .. 1256 the
+  burst; 1262 on: on the crate, legs splayed, the web mesh over torso and arms (the arms cannot be seen); up to 1440 the same.
+- Graph per moment: layer 0 StandToTense (hit 1) -> React_ImpactWeb / HitReactGame (hit 3) -> the wall classes or the struggle's three; layer 3 React_Webbed_Partial from hit 3 on (requested at the effect's start for every
+  webbed bot, 0x16c702c; the stop 0x28cadb0 is not hooked). The weight and blend time of the layer-3 instance are in no hook (no hook dumps the bot graph's instances): the graph data's own (the host's graph,
+  Layer(3): in over 0.27 s, 1 from frame 15, the phase running the 2 s clip and wrapping) is what the host uses.
+- The class: not additive (flags 0x800281), 68 joints (arms), react_dazed_armpartial_thug / _rifle, 61 frames: the bone-masked overlay the hero's fire animations use applies as it is (no base pose to bake over).
+  React_TwitchIdle / React_WebImpactPartial are additive twitches (layer 1, 17-18 frames): not baked, not shown.
+
+### 2. The bake and the host
+- anim/bake_classes.py `ENEMY_PARTIALS = ("React_Webbed_Partial",)`: baked like a layer-0 class (the layer assert allows it; the other joints at the rest pose), two variants (thug dadd68c5, rifle d02c4b82).
+  **Bake wall-clock** (`anim/bake_classes.py --actor hunter`, systemd-run unit claude-yankport-bake2, 14 GB cap, 5.1 GB peak, 1.7 min CPU): **82 s** (16:38:35 .. 16:39:57); 330 of 338 classes (was 329), 606 clips; hunter_clips.tsv has the row
+  `5ebf400e react_webbed_partial 61 frames, two variants`. (The first try, 4 s, stopped at the layer assert in bake_dicts and had removed the old trevorswing@enemy0 files: the second run recreated them.)
+- `HostEnemies::webImpact` requests the class on the bot's graph at the effect's start (after the knock-back's request); `BotGraph::partials()` (layer 3 instances the last advance clocked, baked, with the graph weight and
+  phase); the pose code plays body on priority 0 and the partial on priorities 1 and 2 under BONEMASK_ARMONLY_R / _L (`setFilters`, `setLayers` per frame with the graph weight, phases from the instance) when the body
+  is one clip. The clip column of the plugin's enemy row carries `+<partial clip>@<weight>`. The plugin's `log` also writes `<name>_pedbones.csv` (chest, head, pelvis, both arms' upper arm / forearm / hand of the bot host's ped).
+- The third hit snaps the heading of a bot in StandToTense to the shooter (the takes: within 5 degrees at the HitReactGame, after 60 .. 74 degrees of the clip's turn): [ours] the remaining turn at once.
+- **BotStateWebStruggle is not hosted**: a ped webbed in the open is knocked out at the effect's wall window (webshooter.cpp, g_oneHit, the user's rule); MSM2's struggle starts 62 frames after the third hit, the ped is dead by then.
+  Away from a wall the host shows React_ImpactWeb with the arm partial until GTA's death takes the ped.
+
+### 3. Tests [run; tools/capped.sh, ulimit -c 0, exact names]
+- enemy_host `Webbed` (new): no overlay at the first hit; at the third the body React_ImpactWeb on priority 0 (no filter) and the partial on both arms' masks (right 0xe0d61cdc, left 0x67b52a94), weight in from 0.13 to 1 at frame 15
+  and equal on both arms, the phase 0.5 at 60 frames and wrapping through 260; at a wall the towall and held classes under the partial; `Tense`: the heading snap (45.96 -> 0.00 degrees). webshooter_host 1b: one overlay start
+  of React_Webbed_Partial on the two masks at the third RB hit and none at the first two. tests/host/ped_world.h's sink records the filters.
+- ctest by exact name, all pass (8 of 8): enemy_host, webshooter_host, webthrow_host, webfire_anim_host, animdriver_host, into_collision_host, hit_audio_host, takedown_press_host.
+- Hand mutants, each built, enemy_host and webshooter_host run, output READ, restored by `git checkout`: M1 no request: enemy_host 7 FAIL, webshooter_host 1; M2 both arms the right mask: 2 + 1 FAIL; M3 weight fixed 1: 2 FAIL (webshooter passes: it checks the masks, not the weight);
+  M4 partial at the body's phase: 2 FAIL; M5 the first hit requests it too: 2 + 1 FAIL; M6 never laid over: 7 + 1 FAIL; M7 no heading snap: 1 FAIL. 7 of 7 caught.
