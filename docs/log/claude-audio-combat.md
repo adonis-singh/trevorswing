@@ -431,3 +431,87 @@ airfire_host, syncanim_anchor_solve_oracle, syncanim_game_oracle. The whole tree
 port/include/msm2/synced_anim.h; tests/host/webthrow_host.cpp, tests/syncanim/participants_oracle.cpp.
 **Mistakes of mine on the way**: the re-anchoring trial above went in before I had looked at what else stands on the travel; my first form of the new held-frames check
 counted the hero's later still frames of the move.
+
+## Knock-out sound and rumble, round five (2026-10-13)
+
+**Asked**: rounds three and four on today's main (b8e2ce848, where claude-yankport's round twenty-three changed the guest's join): (1) the surviving guest's late clip
+reproduced on main alone and on the stack, (2) fixed, (3) what is left of round four's notes on the survivor's travel, (4) the 28 named tests, (5) the hero clip's rate.
+Done: 1, 2, 4; 3 measured, not fixed; 5 not started. Commits on claude-audio-combat, on the tag audio-r4-stacked (rounds three and four on b8e2ce848, the lead's two
+conflict resolutions): 535ab0bd5 (the fix and its tests), the one after it (a refresh dropped, a printed line), and the commit with this log. Nothing ran in a game.
+
+### 1. The surviving guest, frame by frame [run; the take's column is round four's reading of dev/hitaudio-1 4154, not read again]
+
+webthrow_host's lead scene (frame time 0.01675 s, the ped survives), temporary prints in HostEnemies::frame (not committed); main alone built in a scratch worktree at
+b8e2ce848 with the same prints (its own scene at 60 Hz: the join is frame 81 there). I = the fire's frame (80 on the stack).
+
+| frame | MSM2 | main alone (b8e2ce848) | the stack before | the stack now |
+|---|---|---|---|---|
+| I | the fire; the guest's clip at its retimed time (0.299986 s for the hero's 0.302078 s) | the join a step late (the hero's clip at 0.316667 s); the guest's share not there yet, so its clip steps once (v15d5f5da, 0.3280 -> 0.3447 s) and is shown | the join; the share at once: held. The clip requested (v2740b6ce, set to 0.333315 s) is replaced at the same frame's advance by v15d5f5da at 0.314268 s with weight 0: **no pose** | the join; held; **v15d5f5da shown at 0.333315 s, its own impact time** |
+| I+1, I+2 | hero and guest stand | the clip stands at 0.3447 s; the ped's place drifts 2.1 cm a frame from I+2 | no pose (weight 0: a held clock runs no blend) | the clip stands |
+| I+3 | both stand | stands | **the first pose** (0.331018 s, weight 1) | the guest's clip steps (0.350065 s); its place stands |
+| I+4 | both step; the guest has moved 15.70 cm | the clip steps; the hero's a frame later | the place moves 1.1 cm; the hero's clip steps | the hero's clip steps (0.318828 s); the place moves 2.6 cm |
+| I+5 | | the manager lets the guest go | lets go | lets go |
+
+**Main alone does not show the late clip**: there the impact batch runs before the advance, the share reaches the bot a frame after its join (`shareRetry`), and the
+join frame's real step gives the re-picked instance its weight. Rounds three and four put the share in the join's frame (as MSM2), and the same re-pick then has no step.
+
+### 2. The cause and the fix [exe read by me: the call order of 0x888980; run]
+
+- MSM2's BotStateSyncedHitReact OnEnter 0x888980 calls, in this order: the manager's Join 0x369d2e0 (0x888c93), the pause share 0xaf6010 (0x888cb7), the graph tag
+  0x4548da6 from state +0xb4 when it is not 0 (0x888dfe), the class request 0x889450 (0x888e10), the manager's Start 0x369cc80 (0x888e67). Join puts the manager's tags
+  on the guest's component: the linked hero tags (the hit direction 0xd2af81f0 among them) and the participant's kind 0x93c5124a.
+- The host requested the class first and then called Join and Start together (`MeleeManager::join` -> `HostSyncedAnim::join`). The tags that arrived after the request
+  made the graph pick the class's clip again at the next advance (RefreshBindings): another clip of the class (v2740b6ce without tags, v15d5f5da with them), at the old
+  one's phase and with a blend. So ClampGuestTime's time was lost on every synced guest, on main too (0.3143 s shown for 0.3333 s), and a guest held from its join
+  had no pose until its first step.
+- Now: `HostSyncedAnim::join(index, request)` runs Join, the caller's request, Start; `MeleeManager::join` and the function `MeleeGuests::syncPreview` hands to the bot
+  (`MeleeGuests::SyncJoin`) pass it through; the bot's join (enemy.cpp) gives its `request` (the class with blend 0, an advance of 0, markPlayed) and calls it itself
+  when the manager is gone. The guest's clip is picked once, with Join's tags, and stands at its own SyncedAnimImpactEvent time from the fire's frame.
+- **Ours / not exact, left**: (a) the guest's clip steps in I+3, a frame before the hero's and MSM2's I+4, while its place moves in I+4 with the hero: the manager's
+  update runs at the next frame's start and reads a guest's clip one advance late (hit-pause.md section 5); tried: counting the guest's share down from the next frame
+  (as the dying bot's) steps the clip in I+4 and moves the place in I+5: one of the two is a frame off until the manager solves after the bots' advance. (b) OnEnter's
+  tag 0x4548da6 from state +0xb4 is not set by the melee guests' join (only syncBegin sets it).
+- tests/host/webthrow_host.cpp (92 checks): the survivor's clip is the class's clip under the guest tag, shown on the hit's frame at its impact time (with the hero's
+  clip on his); it holds on the next two frames and steps by the fourth; the reaction's length is the hold plus the advances from the impact to the clip's end (115
+  frames after the hit, 132 into the move; the old 133 came from the re-picked clip standing 0.019 s early). FloorWorld records the phase of every pose sent.
+- tests/host/takedown_press_host.cpp: the bare pairs ParryAttack (Venom) / React_Knockback and BlockBreaker / React_HeavyKnockback now run with the hero graph's hit
+  direction tag (front), as RunPair already takes kRange for BackAttack. **Why**: both guest classes resolve no clip (a 1/30 s node) under the participant tag when no
+  hit direction is set [run: a probe over kind x direction]; a real move's attack tags set it on the hero's graph and Join links it (webthrow_host's real hit: 0xd2af81f0
+  = front on the guest at Join). On main the pairs passed on the clip picked before the tags. The shown clips: react_knockback_v543f14ee (main: v8b419884, picked without
+  tags), react_heavyknockback_v4a764860 (as main).
+- Host mutants (build, six tests around the join): the request before the manager's Join in enemy.cpp (the old order): webthrow_host FAILS (3 checks: the clip on the
+  hit's frame, the length, the lead scene's reaction frame); the request before Join inside HostSyncedAnim::join: the same 3; no request when the manager is gone:
+  hit_audio_host and webthrow_host FAIL; markPlayed left out of the request: **NOT caught** (round twenty-three's line; the bot marks the clip again every frame);
+  a second refresh() after the request: not needed (the instance records are looked up lazily), removed.
+
+### 3. Round four's notes on the survivor's travel [run]
+
+- **Direction: settled** by round twenty-three: the ped is pushed away from the hero (X x4's checks; the single hit: the pair 1.01 m apart at the hit, 1.89 m at the end).
+- **Size and shape: not MSM2's, open.** The host's ped travels 2.55, 2.63, 12.20, 6.74, 6.74, 5.28, 5.27, 4.88 cm a frame from the pause's end and 1.45 m in all
+  (webthrow_host prints the line); MSM2's guest 15.70, 7.55, 2.62, 1.14, 0.90 cm (dev/hitaudio-1 4158 on). **The host's guest plays another clip than the take's**:
+  for the hero clip with its impact at 0.302078 s MSM2's guest stands at 0.299986 s (frame 9 of a 30 fps clip); the host's v15d5f5da has its impact at 0.333315 s
+  (frame 10). React_Combo_Ground_1's clip group 0x40d525e5 has three clips in the bake (hunter_clips.tsv: 38689527 = v2740b6ce, impact 0.533318 s, which is dev/clipclock-1
+  4904's guest start time; 8417f651 = v15d5f5da; 660cc57a = vfdca3172, never picked here). What keys the group is **not read**: no value I tried on a linked tag
+  (0x7e41973b, 0x4548da6, 0xd86b4289, 0x1f389aec, 0xb3fcf4f3, 0x3b8958d4, 0xb10c9f04) picks the third clip [run]. This is the next thing to read for the pair's distance
+  (round twenty-three's 0.22 m before the join) as well.
+- **The join's anchor against the manager's placement**: the 0.22 m jump is now a catch-up of about 5.5 cm in the frame after the manager lets the guest go (the
+  12.20 cm step between 2.63 and 6.74: the anchor formula continues from the join's anchor, the manager had placed the ped behind it). Not fixed.
+
+### 4. Tests on the final tree [run, tools/capped.sh ctest, exact names, 28 of 28]
+
+webthrow_host, enemy_host, hit_pause_host, hit_audio_host, hit_effects_host, just_frame_host, air_melee_ped_host, melee_manager_host, takedown_press_host,
+finisher_press_host, kick_host, webstrike_host, webwhip_host, webshooter_host, melee_weblines_host, melee_land_host, lockon_host, airmelee_host, airfire_host,
+swingkick_host, impact_sound_host, melee_range_host, into_collision_host, syncanim_participants_oracle, syncanim_anchor_solve_oracle, syncanim_game_oracle,
+bot_genericreact_oracle, bot_deathstate_oracle. The whole host tree builds; the mingw plugin build was not run here (no build-mingw in this worktree).
+The lifted bot's voice: webthrow_host's X held survivor posts ENM_NV_PAIN_LAUNCH_MASTER once, 5 frames after the hit (main: 6; MSM2 +6, +6, +3); hit_audio_host's
+launcher checks pass unchanged.
+
+### 5. Not done
+
+- Item 5 (the hero clip's rate from 0x3b70d3 / 0x3b6cce): not started.
+- Section 2's (a) and (b), section 3's clip pick and release catch-up.
+- The mistake of mine: the first run of the 28 tests started at a 1-minute load of 17.7 (above the 15 of AGENTS.md); it took 7 s.
+
+**Shared files touched** (lines of the final tree): enemy.cpp 210, 1241, 1520-1544 (the join's request and the manager's call); enemy.h 103; melee_manager.cpp 56-58,
+86-89; melee_manager.h 63-65; syncanim_host.cpp 277-281; syncanim_host.h 263-265; traversal.h 226-232 (SyncJoin); tests/host/webthrow_host.cpp,
+takedown_press_host.cpp, webwhip_host.cpp (one line: the type's name).
