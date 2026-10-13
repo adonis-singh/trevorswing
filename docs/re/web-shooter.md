@@ -1130,3 +1130,33 @@ event's own frame, the duration (0.35 s of the hero's time, restarted by the sec
 The settings block "Weapon" (.data 0xc27a000; its record 0xa890128) is loaded by its callback 0x3b20130 (0x30a38f0(block, source, descriptor 0xa88ffe0, ..)) from the
 exe's embedded settings text (image 0xa0282f0, 0x16481 bytes, encrypted with the 32-byte key at 0xa0282d0; port/settings `DecodeEmbedded`), which has
 `Weapon { TapMaxHoldTime = 0.25 }` over SetDefaults 0x3b20170's 0.3.
+
+## Round twenty of claude-rangedtarget (2026-10-13): when the wall check is asked, the trajectory check's frame
+
+### The update of the reaction kinds 0 and 8, 0x4bfa40(behavior) (ported: port/botstate/react_update.cpp `ReactKindUpdate`, msm2/wall_hit.h)
+BehaviorBotReactGraph's vtable 0x530eb38: vf1 0x4a7dc0 (the behavior's start: caches the components' handles, runs vf16 0x4a9c20, then the trajectory check's
+0x62d9a0), vf4 0x4a84d0 (the update: the wall words' countdown, then a switch on the kind +0x34), vf7 0x4a8dd0 (the component of the handle +0x64 -> 0x62d9a0: the
+per-frame call, after the update), vf12 0x4a8e00, vf13 0x4a8ef0 (the reaction's end), vf14 0x4a9030 (the react graph manager's current result to vf15), vf15
+0x4a9080, vf17 0x4a9d10.
+- 0x4bfa40: the behavior's BotStateHitReactGame (0x327c1c0 with the class 0x3f59c0, whose name string is in its getter); arguments {time -1, direction 0, flags}
+  with flag bit 0 and the time +0x3c8 when that is above 0; **vf12(behavior, &args)**; when it took nothing 0x4bc740; when that took nothing and the hit react
+  state is done (0x843c90: its +0xdc against the entity's +0x400 x +0x3f4, else the state's vf7) 0x4b2b00; when nothing took and the state is over (0x327c320),
+  +0x498 bit 1 is set or the hit react was done, vf13 with a record that is zero but two -1.0 and the bit.
+- **vf12 0x4a8e00**, each step ending the update when it takes: vf14 (the pending reaction: react_pick -> react_exec), **0x4b2810(behavior, 0) the wall check**,
+  0x4bd070 (reads system_PlummetRescuerConfig), with flag bit 2 0x4b2eb0(behavior, -1), 0x4b6110 (vf15 on the manager's result at +0xc48), 0x4b2750 (the manager's
+  +0x15c48 record, key 0xce972d0a), with flag bit 0 vf17(behavior, -1, -1, time, direction or null by bit 1).
+- 0x4bc740: the hit react component ([[behavior + 8] + 0xe8] + 0x1c, a 0xadf08f0; read through null without one) has a time +0x3b0 (f64); when the game's time
+  0xc10e6e0 less it is 0 (or not a number) 0x4bc4b0 -> 0x4bc510(behavior, 0, the actor's component 0xb8792d0, 0.25), which builds a DamagePacket and runs the
+  react graph. What stamps +0x3b0 is not read.
+- So **the wall check is asked on every update of the kind that starts no pending reaction**. dev/webshot-5 (4117 / 4118 / 4119) and dev/webopen-1 (3444 /
+  3445 / 3446): on the effect's frame E the behavior starts (vf1: react_pick from another stack depth) on the shot's own event; on E + 1 the update's vf14 starts
+  the StatusWebbedImpact reaction (react_exec answers 1; the wall words are set up: types 1 / 0 / 1, delay -1, window 0.1; +0x3c8 = -1, +0x498 = 0x20); from
+  E + 2 on vf14 answers 0 and 0x4b2810 is called every frame, also after the window is spent (it returns before the query then).
+
+### The trajectory check's frame (dev/webopen-1, hooks re/specs/gadgets/wall_window.spec)
+Per frame and bot, in this order: **0x62dbc0** (the component's batch update: the probes' results), **0x4a84d0** (the behavior's update: countdown, 0x4bfa40, the
+wall check's query 0x62c030), **0x62d9a0** (vf7: the default seed 0x62d5d0 when nothing seeded the frame, then IssueCollision 0x62cb00). The reaction's setup on
+E + 1 makes a new component (another address than E's) and seeds it by distance (1.45 m along the shot); that frame's 0x62d9a0 issues it. The check on E + 2
+reads those probes. Every later frame's probes are the default seed's: in the take the mover's velocity 0.87 .. 1.43 m/s (about 0.87 of the bot's move per frame
+over the frame's dt), no gravity, a displacement of 6 .. 10 cm, the time test on. The window: 0.1 s less each update's dt from E + 2, six checks with a query
+(3446 .. 3451, 0.000431 s left at the last), none on 3452.

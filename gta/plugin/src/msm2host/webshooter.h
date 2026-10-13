@@ -43,9 +43,14 @@
 //   (msm2/wall_trajectory.h: seed, IssueCollision, results and query ported; its sweeps are World::sweep): a wall
 //   on the shot's line sticks the ped there as kind 5 (a low obstacle) or 6 (a wall): the check's builder 0x4bd5f0
 //   (msm2/wall_hit.h, ported) makes BotStateWallStuck's request and the bot host enters the ported state with it
-//   (MeleeGuests::webWall, wallstuck.h). The host's own in it: the reaction's wall type (the takes' words), the
-//   mover's and the chest joint's values of a GTA ped, the builder's answers for a GTA ped (webshooter.cpp
-//   `WallStick`). Without a bot host the ped is handed to World::webbed; a hit goes to World::webImpact (the
+//   (MeleeGuests::webWall, wallstuck.h). When the check is asked is MSM2's: the update of the reaction's kind
+//   (0x4bfa40, msm2/wall_hit.h ReactKindUpdate, ported) asks it on every update that starts no pending reaction,
+//   after the window's countdown; the trajectory check is kept across the window and seeded once by the event's
+//   distance, later frames take its default seed (the bot's own motion), and its probes are read the frame after
+//   their issue (dev/webopen-1's order). The host's own in it: the reaction's wall type (the takes' words), the
+//   mover's and the chest joint's values of a GTA ped, the mover's velocity (the ped's move over the last step),
+//   the update's steps other than the pending reaction and the wall check (none takes), the builder's answers for
+//   a GTA ped (webshooter.cpp `WallStick`). Without a bot host the ped is handed to World::webbed; a hit goes to World::webImpact (the
 //   stand-ins in world.cpp).
 // - HeroStateStationaryFire itself has no end of its own, in MSM2 as here.
 // OURS: under the one-hit rule a ped webbed without a wall takes its final blow there (webbed down is the knock-out).
