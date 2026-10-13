@@ -147,6 +147,9 @@ private:
     // height off the ground.
     void genericDeath(Bot& b, const EnemyHero& hero, float height);
     bool deathAnim(Bot& b, const EnemyHero& hero, const msm2::bot::ReactContext& ctx);
+    // The generic hit react of a living bot whose synced reaction's start kept it out (docs/re/enemy-react.md "Round twenty-two"): on the ground
+    // BotStateHitReactGame's params, in the air BotStateKnockUp's. False: nothing started.
+    bool genericReact(Bot& b, const EnemyHero& hero, const msm2::bot::ReactContext& ctx, float dt);
     // A bot leaves bots_: a preview the hero's manager still holds (syncPreview, not joined) outlives it until syncPreviewEnd.
     void keepPreview(Bot& b);
     static uint32_t BotTargetFlags(const Bot& b);
@@ -169,6 +172,7 @@ private:
     std::map<uint32_t, int> picks_;  // the react nodes started, by class (status)
     int starts_ = 0, joins_ = 0, misses_ = 0, unreacted_ = 0, ragdolls_ = 0;  // unreacted: joins the react graph picked nothing for
     int deathAnims_ = 0;  // death animations started (deathAnim)
+    int genericGround_ = 0, genericAir_ = 0;  // generic hit reacts started (genericReact)
     // The baked enemy dictionaries are streamed in (requested every frame from the first until all are loaded).
     bool dictsLoaded_ = false;
     EnemyHero hero_;
