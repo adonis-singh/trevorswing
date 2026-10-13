@@ -353,3 +353,15 @@ default level), tests/host/CMakeLists.txt.
 - The combat camera's ports: this round found what there is to port; the first oracle needs the next take's dumps to aim at.
 - The graph data's bake, and so the host's railing ender and air-to-ground lens timing live.
 - Nothing of this round ran in a game.
+
+## Lead review of round six, merged (2026-10-13 06:05)
+
+Rebased on main 29c167207, whole tree built. The graph data regenerated for the track event (peter 19163 events, 93
+types carried; miles 24450; hunter unchanged) and installed at 06:00; builds from before read the new files (checked
+with claude-yankport's). 20 tests pass: hit_effects_replay, just_frame_replay, attitude_replay (all on dev/hitfx-2),
+the oracles, ground_host, kick_host and the host tests round them. No port changed.
+Live (GTA booted 04:58, this build), no fatal: h6-timed: "timed presses: 1 of 1; perfect-hit sweetener posts
+(8d071f4b): 1" with the tracker's update before the impact batch; h6-combo (four X, one_hit 0): 236 frames of
+melee_synced; h6-kill: the alerted idle 301 frames, then aggrostand_to_stand.
+The combat camera is recon only this round (docs/re/combat-camera.md): which mover frames MSM2's fights is not
+shown by any take yet; the next take carries ccm_solve / ccm_frame / ccm_ctx.
