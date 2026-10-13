@@ -438,6 +438,11 @@ void logTick() {
                     w.kind, w.slot, w.flags, w.points, w.nearEnd.x, w.nearEnd.y, w.nearEnd.z, w.farEnd.x, w.farEnd.y,
                     w.farEnd.z, w.radius, w.dissolve, w.tubeTris, w.knots, w.knotTris, w.coneTris, w.drawnTris,
                     g_host.webs().polys());
+    // The RB shots' balls (kind -3), trails (-4) and bursts (-5), webshot.h: rope = the shot's number, radius = the ball's length, the trail's alpha or the burst's age.
+    if (g_host.websDrawn())
+        for (const msm2host::WebShotRow& r : g_host.shotFx().rows())
+            fprintf(g_webs, "%d,%u,%d,0,0x01,2,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,0.0000,%u,0,0,0,%u,0\n", frame, r.id, r.kind, r.near.x, r.near.y, r.near.z, r.far.x, r.far.y,
+                r.far.z, r.size, r.tris, r.tris);
 
     int arr[1024];
     for (char kind : {'v', 'p'}) {

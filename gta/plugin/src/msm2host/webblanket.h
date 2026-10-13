@@ -39,7 +39,7 @@
 //  - A LIFT of 0.02 m of each joint along its own up, against GTA's depth fighting.
 //  - THE DRAWING (webmesh.h): the skinned sheet cut into small triangles, each drawn by the shape texture's cover of it, unlit white. MSM2's material adds
 //    noise, normals and the hero's web colour; the muzzle flashes at the hero's hands (the hero clip's webBlanket_MuzzleFlash_L / R) are not drawn.
-//  - THE WEB SHELL on a ped a web shot hit: shell().
+//  - THE WEB SHELL on a ped a web shot hit: shell(), and how it builds up over his hits (kGrow* in webblanket.cpp).
 //  - A PED WEBBED DOWN IN THE OPEN gets the blanket when he lies, thrown from above (floor()).
 //  - Coverage 0 (the full blanket) only; an event with a SpawnJoint, a CenteredJoint or another Coverage is skipped and counted.
 // MSM2 space; call inside GameMxcsr.
@@ -92,6 +92,7 @@ struct WebBlanketSheet {
     float dissolve = 0.0f;  // 0 .. 1
     int ped = 0;
     int cut = 0;            // the pieces along a triangle's side; 0: webmesh.h's kBlanketCut
+    float grow = 1.0f;      // the share of the pieces drawn, 0 .. 1 (a web shell building up over the hits: HostWebBlankets::shell)
 };
 
 
@@ -121,7 +122,10 @@ public:
     // update ends the effect of a bot that is no longer alive. (b), (c) and the config's three flags are not hosted.
     // OURS: the pose (GTA gives bone places: the torso's joints go rigidly with the torso frame of the chest, spine_B and the upper arms, at the ped's
     // shoulder width and kShellLoose wider; an upper arm, forearm, thigh and shin are turned to point along GTA's bones; no twist, no hands), the half
-    // second it takes to go, kMostShells at most. Not hosted: the model's look variants, the front / back material mappings (the hunter's
+    // second it takes to go, kMostShells at most, and its build-up: MSM2's webbed enemy shows a thin web at the hit that spreads over his torso and arms
+    // within about half a second, denser at the second hit (dev/webwall-1, frames 57 .. 90); the host draws a share of the shell's pieces, `grow`, from
+    // kGrowFirst at the first hit towards a ceiling by his hit count (kGrowCeiling) with a time constant of kGrowTau. A repeated call for a ped who wears one is
+    // his next hit. Not hosted: the model's look variants, the front / back material mappings (the hunter's
     // config has none), the web colour (0x16e8010).
     void shell(int ped);
     // The frame: the move's clock while its clip plays (a clock that went back rearms the events), and every blanket's age. hero: the attacker's
