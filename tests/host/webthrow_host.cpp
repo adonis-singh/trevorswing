@@ -19,6 +19,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <deque>
 #include <map>
@@ -247,6 +248,8 @@ struct Script {
     // at it), so the move's start and its impact come from the rig: a move whose damage application is a synced one without IsAirTargeter.
     int groundHitAt = -1;
     uint32_t reactSeed = 0;  // the bot host's generator starts from this seed (0: its own): a take's draw
+    float lookRx = 0.0f;     // the right stick (the camera turns) from lookFrom to lookTo frames after the press (frame 60)
+    int lookFrom = 0, lookTo = 0;
     float camYaw = 0.0f;     // the gameplay camera's heading at the start (radians about up, from +z towards +x): where the player looks
     AudioTrace* audio = nullptr;  // the sounds the host would post, per frame (audio_trace.h)
 };
@@ -277,6 +280,13 @@ struct Result {
     float ropeWorst = 0.0f;
     int ropeLast = -1;                 // the last frame with a rope after the first web_whip frame
     std::vector<Vec3> heroFwd, camFwd;  // the hero's facing and the camera's forward after each frame (Output::forward, Output::camera)
+    // The hero's right arm through web_whip (the user, 2026-10-14: "his hands sometimes move weird"): per frame the hero's place and facing, the pose's right upper arm, hand and web end
+    // in the world, and the carried thing's place.
+    struct Arm {
+        int frame = 0;
+        Vec3 hero{}, fwd{}, shoulder{}, hand{}, webEnd{}, thing{};
+    };
+    std::vector<Arm> arm;
     int looseOnPed = 99;  // the fewest released ropes whose far end is on the thrown ped, over frames 2 .. 40 after its release in synced_throw
     // The camera (Output::camera) against the hero through web_line_fire and synced_throw: the nearest and farthest it is, its largest step in a frame.
     float camNear = 1e9f, camFar = 0.0f, camStep = 0.0f;
@@ -324,6 +334,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             pad.buttons = Pad::Y;
             if (sc.rbAfter >= 0 && f >= 60 + sc.rbAfter) pad.buttons |= Pad::RB;
         }
+        if (f >= 60 + sc.lookFrom && f < 60 + sc.lookTo) pad.rx = sc.lookRx;
         for (int t = 0; t < sc.xTaps; ++t)
             if (f >= 60 + t * sc.xEvery && f < 60 + t * sc.xEvery + sc.xFrames) pad.buttons |= Pad::X;
         world.frame = f;
@@ -403,6 +414,22 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             r.states.emplace_back(last, 0);
         }
         ++r.states.back().second;
+        if (last == "web_whip") {
+            Mat4 hm{};
+            hm.r[0] = {out.forward.z, 0.0f, -out.forward.x, 0.0f}, hm.r[1] = {0.0f, 1.0f, 0.0f, 0.0f}, hm.r[2] = {out.forward.x, 0.0f, out.forward.z, 0.0f};
+            hm.r[3] = {out.pos.x, out.pos.y, out.pos.z, 1.0f};
+            const auto at = [&](const char* name) {
+                const auto m = anim.posedLocator(msm2::assets::NameHash(name));
+                if (!m) return Vec3{};
+                const Mat4 w = msm2::Mul(*m, hm);
+                return Vec3{w.r[3].x, w.r[3].y, w.r[3].z};
+            };
+            Result::Arm a;
+            a.frame = f, a.hero = out.pos, a.fwd = out.forward;
+            a.shoulder = at("igLoc_RT_uparm"), a.hand = at("igLoc_RT_Hand_Center"), a.webEnd = at("igLoc_RT_webEnd");
+            a.thing = world.hasVehicle ? world.vehicle.pos : Vec3{world.pedM.r[3].x, world.pedM.r[3].y, world.pedM.r[3].z};
+            r.arm.push_back(a);
+        }
         if (!out.webs) continue;
         // The host's rope update (Host::webFrame): the hands a little ahead of the hero's chest.
         WebRopes::Hand hands[2];
@@ -1201,6 +1228,50 @@ int main(int argc, char** argv) {
                             v.x, v.y, v.z, toCam, faceOff, camOff);
                 Check(toCam < 5.0f, n + ": the throw's velocity is within 5 degrees of the camera's heading");
                 Check(faceOff < 5.0f, n + ": the hero faces the camera's heading at the release (within 5 degrees)");
+            }
+        }
+    }
+    {  // 8. The camera turns during the hold (the user, 2026-10-14: "the target doesn't get thrown where I am looking"): the throw leaves along the camera's heading AT THE RELEASE,
+       //    not along the one the hold began with.
+        const auto angle = [](const Vec3& a, const Vec3& b) {
+            const float la = std::sqrt(a.x * a.x + a.z * a.z), lb = std::sqrt(b.x * b.x + b.z * b.z);
+            return la > 1e-4f && lb > 1e-4f ? std::acos(std::fmin(std::fmax((a.x * b.x + a.z * b.z) / (la * lb), -1.0f), 1.0f)) * 57.29578f : 180.0f;
+        };
+        struct Case { const char* name; int kind; float rx; int from, to; };
+        const Case cases[] = {{"ped, camera turned right during the spin", 0, 1.0f, 100, 170}, {"ped, camera turned left during the spin", 0, -1.0f, 100, 170},
+                              {"ped, camera turned right during the whole hold", 0, 1.0f, 0, 190}, {"vehicle, camera turned right during the spin", 1, 1.0f, 120, 220},
+                              {"vehicle, camera turned left during the spin", 1, -1.0f, 120, 220}, {"vehicle, camera turned right during the whole hold", 1, 1.0f, 0, 280}};
+        for (const Case& c : cases) {
+            FloorWorld w;
+            (c.kind ? w.hasVehicle : w.hasPed) = true;
+            Script sc{300, c.kind ? -1 : 9, 620};
+            sc.lookRx = c.rx, sc.lookFrom = c.from, sc.lookTo = c.to;
+            const Result r = Run(argv, w, sc);
+            const int at = c.kind ? w.thrownFrame : w.releasedFrame;
+            if (!Check(!r.threw && at > 0 && size_t(at) < r.heroFwd.size(), std::string(c.name) + ": thrown")) continue;
+            const Vec3 cam = r.camFwd[size_t(at)], v = c.kind ? w.thrown : w.releaseVelocity, face = r.heroFwd[size_t(at)];
+            const float toCam = angle(v, cam), faceOff = angle(face, cam), camTurn = angle(cam, r.camFwd[60]);
+            std::printf("      %s: released in frame %d, the camera has turned %.1f degrees since the press; thrown with (%.1f %.1f %.1f) m/s, %.1f degrees off the camera's heading, the hero faces %.1f off it\n",
+                        c.name, at, camTurn, v.x, v.y, v.z, toCam, faceOff);
+            Check(camTurn > 15.0f, std::string(c.name) + ": the camera turned (the rig works)");
+            Check(toCam < 5.0f, std::string(c.name) + ": the throw's velocity is within 5 degrees of the camera's heading at the release");
+        }
+    }
+    if (std::getenv("WEBTHROW_ARM")) {  // the arm against the carried thing, per frame (a measurement)
+        for (int kind = 0; kind < 2; ++kind) {
+            FloorWorld w;
+            (kind ? w.hasVehicle : w.hasPed) = true;
+            Script sc{300, kind ? -1 : 9, 620};
+            sc.camYaw = std::getenv("WEBTHROW_YAW") ? float(std::atof(std::getenv("WEBTHROW_YAW"))) : 0.0f;
+            const Result r = Run(argv, w, sc);
+            std::printf("  ARM %s (frame, hero yaw, bearing of the thing / the web end / the hand from the hero [deg], distance thing / web end, hand-to-thing minus hand-to-web-end angle)\n", kind ? "vehicle" : "ped");
+            const auto yaw = [](const Vec3& d) { return std::atan2(d.x, d.z) * 57.29578f; };
+            const auto wrap = [](float a) { return a - 360.0f * std::floor((a + 180.0f) / 360.0f); };
+            for (size_t i = 0; i < r.arm.size(); i += 6) {
+                const auto& a = r.arm[i];
+                const Vec3 t{a.thing.x - a.hero.x, 0, a.thing.z - a.hero.z}, e{a.webEnd.x - a.hero.x, 0, a.webEnd.z - a.hero.z}, h{a.hand.x - a.hero.x, 0, a.hand.z - a.hero.z};
+                std::printf("    %4d  hero %7.1f  thing %7.1f  webEnd %7.1f  hand %7.1f  dist %.2f / %.2f\n", a.frame, yaw(a.fwd), yaw(t), yaw(e), yaw(h), std::sqrt(t.x * t.x + t.z * t.z),
+                            std::sqrt(e.x * e.x + e.z * e.z));
             }
         }
     }
