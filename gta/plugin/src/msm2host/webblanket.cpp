@@ -39,13 +39,19 @@ constexpr size_t kMostShells = 3;
 constexpr int kShellCut = 1;
 // OURS (floor()): a ped webbed in the open lies when his chest is this near the ground under it; the blanket comes then, or after the wait.
 constexpr float kProneHeight = 0.5f, kProneWait = 2.0f;
+// OURS (start()): how far from the victim's centre his surface entity is looked for.
+constexpr float kSurfaceReach = 1.5f;
 
 // WebBlanketPrius, with the defaults of its init 0x1c6ba80 (the pairing of the values with the fields is Hex-Rays' order of the stores).
 struct Prius {
     float idealLength = 1.5f, jointSkew = 1.2f, outerJointNudge = 0.02f, centerJointNudge = 0.15f, dissolveTime = 0.5f, collisionRadius = 0.2f, maxLineCheckLength = 5.0f,
           maxDistFromIdealInitial = 2.0f, maxDistFromIdealStretch = 3.0f;
     std::string centerJoint = "chest";
-    std::vector<uint32_t> hints;
+    struct Hint {
+        uint32_t name;
+        float nudge;
+    };
+    std::vector<Hint> hints;
 };
 
 // The green channel of a BC1 texture's mip of `size` texels a side.
@@ -99,7 +105,11 @@ struct Blanket {
         if (const as::ConfigNode* c = p.find("CenterJointName"); c && c->kind == as::ConfigNode::Kind::String && !c->text.empty()) prius.centerJoint = c->text;
         if (const as::ConfigNode* list = p.find("JointHints"); list && list->kind == as::ConfigNode::Kind::Array)
             for (const as::ConfigNode& h : list->items)
-                if (const as::ConfigNode* n = h.find("JointOrLocatorName"); n && n->kind == as::ConfigNode::Kind::String) prius.hints.push_back(as::NameHash(n->text));
+                if (const as::ConfigNode* n = h.find("JointOrLocatorName"); n && n->kind == as::ConfigNode::Kind::String) {
+                    // CollisionNudge: -1 (the joint's own nudge, 0x16ced50 cfc40) when the hint has none.
+                    const as::ConfigNode* nudge = h.find("CollisionNudge");
+                    prius.hints.push_back({as::NameHash(n->text), nudge && nudge->kind == as::ConfigNode::Kind::Number ? nudge->f32() : -1.0f});
+                }
         bool found[kGrid][kGrid] = {};
         bindModel.resize(model.joints.size());
         for (size_t i = 0; i < model.joints.size(); ++i) {
@@ -266,8 +276,9 @@ struct HostWebBlankets::Impl {
         return balls;
     }
 
-    // The victim's handle for the component (any hit of his body is on entity kVictim, joint = the body's sphere).
-    static constexpr uint32_t kVictim = 1;
+    // The victim's handle for the component (any hit of his body is on entity kVictim, joint = the body's sphere); any other entity is the scene's
+    // own handle of a moving thing (WebBlanketWorld::ray, entity).
+    static constexpr uint32_t kVictim = 0xffffffffu;
     struct Live {
         int ped;
         Vec3 normal;     // a wall blanket's direction (component +0x164): towards the eye
@@ -275,28 +286,28 @@ struct HostWebBlankets::Impl {
         float fade = -1.0f;  // seconds of the dissolve left, negative while whole
         std::vector<Mat4> joints;
         std::unique_ptr<msm2::blanket::Blanket> state;       // the component
-        std::vector<msm2::blanket::Hit> hits[msm2::blanket::kJoints];  // the sweeps' answers, collected at the next update as the original's asynchronous queries are
+        std::vector<msm2::blanket::Hit> hits[msm2::blanket::kJoints + 1];  // the sweeps' answers (the last: the centre's), collected at the next update as the original's asynchronous queries are
     };
     // The world as the component asks it. OURS: the victim's body is spheres along GTA's bones (body()), each a "joint" of his with only a place, and the
-    // world answers a ray (World::ray) where the original sweeps a sphere of CollisionRadius; peds other than the victim and the attacker are not hit.
+    // world answers a ray (World::ray) where the original sweeps a sphere of CollisionRadius; peds other than the victim and the attacker are not hit. A
+    // hit on a moving thing (a vehicle) is on that entity, without a joint: the joint lies in its space and goes with it (0x16ced50).
     struct Env final : msm2::blanket::Env {
         WebBlanketWorld& world;
         Live& l;
         const std::vector<Ball>& balls;
         Env(WebBlanketWorld& w, Live& live, const std::vector<Ball>& b) : world(w), l(live), balls(b) {}
         bool entity(uint32_t id, Mat4* object) override {
-            if (id != kVictim) return false;  // the victim is there: step() has his centre
-            *object = kIdentity;
+            if (id != kVictim) return world.entity(int(id), object);
+            *object = kIdentity;  // the victim is there: step() has his centre
             return true;
         }
-        bool joint(uint32_t, int32_t joint, Mat4* model) override {
-            if (joint < 0 || size_t(joint) >= balls.size()) return false;
+        bool joint(uint32_t id, int32_t joint, Mat4* model) override {
+            if (id != kVictim || joint < 0 || size_t(joint) >= balls.size()) return false;
             *model = kIdentity;
             model->r[3] = {balls[size_t(joint)].at.x, balls[size_t(joint)].at.y, balls[size_t(joint)].at.z, 1.0f};
             return true;
         }
         uint32_t sweep(int index, const Vec3& from, const Vec3& to, float radius) override {
-            if (index >= msm2::blanket::kJoints) return 0;  // the centre's sweep finds the surface entity, which the host has none of
             std::vector<msm2::blanket::Hit>& out = l.hits[index];
             out.clear();
             Vec3 ray{to.x - from.x, to.y - from.y, to.z - from.z};
@@ -306,9 +317,10 @@ struct HostWebBlankets::Impl {
             float best = length;
             msm2::blanket::Hit hit;
             bool any = false;
-            if (Vec3 at, n; world.ray(from, to, &at, &n)) {
+            int thing = 0;
+            if (Vec3 at, n; world.ray(from, to, &at, &n, &thing)) {
                 best = (at.x - from.x) * ray.x + (at.y - from.y) * ray.y + (at.z - from.z) * ray.z;
-                hit.point = at, hit.normal = n, hit.entity = 0, any = true;
+                hit.point = at, hit.normal = n, hit.entity = uint32_t(thing), any = true;
             }
             // The body: the sphere swept along the ray against each of the body's; the point is where they touch.
             for (size_t i = 0; i < balls.size(); ++i) {
@@ -329,6 +341,11 @@ struct HostWebBlankets::Impl {
             return 0;
         }
         std::span<const msm2::blanket::Hit> hits(int index) override { return l.hits[index]; }
+        bool centre(msm2::blanket::Hit* first) override {
+            if (l.hits[msm2::blanket::kJoints].empty()) return false;
+            *first = l.hits[msm2::blanket::kJoints].front();
+            return true;
+        }
     };
     const as::Archives* archives;
     std::vector<std::vector<uint8_t>> animsets;  // the enemy's, read on first use
@@ -452,6 +469,11 @@ struct HostWebBlankets::Impl {
         l.state = std::make_unique<msm2::blanket::Blanket>();
         msm2::blanket::Blanket& s = *l.state;
         s.victim = kVictim;
+        // The surface entity. MSM2: the victim's moving surface (0x16cd010 / 0x16cd0a0 -> 0x35357e0), or the wall BotStateWallStuck names. OURS: the
+        // moving thing a ray from his centre meets within kSurfaceReach, against the wall's normal for a wall's blanket, else down.
+        const Vec3 towards = l.wall ? Vec3{-l.normal.x, -l.normal.y, -l.normal.z} : Vec3{0.0f, -1.0f, 0.0f};
+        int thing = 0;
+        if (Vec3 at, n; world.ray(centre, Add(centre, towards, kSurfaceReach), &at, &n, &thing) && thing != 0) s.surface = uint32_t(thing);
         s.scale = {1.0f, 1.0f, 1.0f};
         // 0x3ee560: the spawn point is one metre from the victim towards the attacker (along x when they coincide).
         Vec3 to{attacker.x - centre.x, attacker.y - centre.y, attacker.z - centre.z};
@@ -469,6 +491,13 @@ struct HostWebBlankets::Impl {
         s.reissue = 0.25f, s.follow = 0.25f, s.retry = 0.175f;
         msm2::blanket::SetupIn in;
         in.point = centre;
+        // The Prius' hints the victim has (0x16cdc90 asks his model; here GTA's bones by MSM2's names).
+        std::vector<msm2::blanket::PriusHint> hints;
+        for (const Prius::Hint& h : p.hints)
+            if (Vec3 at; world.bone(l.ped, h.name, &at)) hints.push_back({h.name, h.nudge, true, false});
+        in.object = true, in.hints = hints;
+        Mat4 surface;
+        if (s.surface && world.entity(int(s.surface), &surface)) in.surface = &surface;
         msm2::blanket::Setup(s, in);
         s.actor = s.frame;
         return true;
@@ -489,15 +518,23 @@ struct HostWebBlankets::Impl {
         msm2::blanket::FollowIn in;
         in.actor = s.frame;  // 0x16d1380 sets the actor's transform to the frame after each update
         in.victim = &centre;
+        Mat4 surface;
+        if (s.surface && world.entity(int(s.surface), &surface)) in.surface = &surface;
+        Vec3 hints[msm2::blanket::kMaxHints];
+        for (int h = 0; h < s.hintCount; ++h)
+            if (!world.bone(l.ped, s.hints[h].name, &hints[h])) hints[h] = centre;
+        in.hints = hints;
         msm2::blanket::Follow(s, dt, in);
         msm2::blanket::IssueCollision(s, dt, env);
         if (msm2::blanket::Update(s, dt, env) && l.fade < 0.0f) l.fade = s.dissolveTime;
-        s.actor = s.frame;
         l.joints.resize(b.model.joints.size());
         for (size_t i = 0; i < l.joints.size(); ++i) l.joints[i] = msm2::Mul(b.bindModel[i], s.frame);
+        // The pose 0x16ced50 writes (the joints in the frame's space), under the actor's transform, which 0x16d1380 sets to the frame.
+        Mat4 pose[msm2::blanket::kJoints];
+        msm2::blanket::Pose(s, pose);
         for (int i = 0; i < kGrid; ++i)
             for (int j = 0; j < kGrid; ++j) {
-                Mat4 m = s.joints[i * kGrid + j].from;
+                Mat4 m = msm2::Mul(pose[i * kGrid + j], s.frame);
                 m.r[3].x += kLift * m.r[1].x, m.r[3].y += kLift * m.r[1].y, m.r[3].z += kLift * m.r[1].z;
                 l.joints[b.grid[j][i]] = m;
             }
@@ -595,7 +632,8 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
         Mat4 actor;
         Vec3 chest, ground, normal;
         if (!m.model() || !m.centreOf(probe, world, &chest, &actor)) return true;
-        const bool down = world.ray(chest, {chest.x, chest.y - 2.0f, chest.z}, &ground, &normal) && chest.y - ground.y < kProneHeight;
+        int thing = 0;
+        const bool down = world.ray(chest, {chest.x, chest.y - 2.0f, chest.z}, &ground, &normal, &thing) && chest.y - ground.y < kProneHeight;
         if (!down && w.waited < kProneWait) return false;
         m.add(w.ped, {0.0f, 1.0f, 0.0f}, true, hero, world);
         return true;
@@ -619,5 +657,11 @@ void HostWebBlankets::frame(bool playing, float clipTime, float dt, const Vec3& 
 
 const std::vector<WebBlanketSheet>& HostWebBlankets::sheets() const { return m_->sheets; }
 uint32_t HostWebBlankets::skipped() const { return m_->skipped; }
+size_t HostWebBlankets::hinted() const {
+    size_t n = 0;
+    for (const Impl::Live& l : m_->lives)
+        for (const msm2::blanket::Joint& j : l.state->joints) n += j.hint != nullptr;
+    return n;
+}
 
 }  // namespace msm2host

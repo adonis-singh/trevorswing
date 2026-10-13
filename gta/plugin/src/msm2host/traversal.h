@@ -433,6 +433,8 @@ public:
     // A ped's joint by MSM2 locator name hash (msm2::assets::NameHash of e.g. igLoc_head) in world space (MSM2): GTA's bone for it; false when the world has
     // no such bone (the melee web lines then end at the ped's bounds centre).
     virtual bool pedBone(int, uint32_t, Vec3*) { return false; }
+    // A moving entity's (a vehicle's) matrix in MSM2's axes, rows right, up, back, position; false when it is gone (webblanket.h: the surface entity).
+    virtual bool entityMatrix(int /*entity*/, Mat4* /*m*/) { return false; }
     virtual void placePed(int, const Mat4&) { throw std::logic_error("this World has no peds"); }
     // The clips the driven ped plays (its baked MSM2 clips).
     virtual std::unique_ptr<ClipSink> pedClips(int) { throw std::logic_error("this World has no peds"); }

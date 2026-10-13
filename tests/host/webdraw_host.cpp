@@ -449,7 +449,7 @@ int main(int argc, char** argv) {
                     if (locator == msm2::assets::NameHash(b.first)) return *pos = b.second, true;
                 return false;
             }
-            bool ray(const Vec3&, const Vec3&, Vec3*, Vec3*) override { return false; }
+            bool ray(const Vec3&, const Vec3&, Vec3*, Vec3*, int*) override { return false; }
         } standing;
         const msm2::assets::Archives archives(argv[3]);
         HostWebBlankets shells(archives);
@@ -492,7 +492,8 @@ int main(int argc, char** argv) {
                 return true;
             }
             bool bone(int, uint32_t, Vec3*) override { return false; }
-            bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal) override {
+            bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal, int* entity) override {
+                *entity = 0;
                 const float k = from.y / (from.y - to.y);
                 *hit = {from.x + (to.x - from.x) * k, 0.0f, from.z + (to.z - from.z) * k};
                 *normal = {0.0f, 1.0f, 0.0f};

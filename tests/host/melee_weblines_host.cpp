@@ -488,9 +488,12 @@ void CineChecks(const msm2::assets::Archives& archives) {
 // ---- the web blanket of a stealth takedown (webblanket.h) ----
 
 // A victim on a flat floor at height 2: lying (his chest 0.25 m above the floor, the body along his actor's side axis, which is turned 0.6 rad), or
-// standing 0.165 m in front of a wall (the plane z = 6, facing -z) for the web-to-wall.
+// standing 0.165 m in front of a wall (the plane z = 6, facing -z) for the web-to-wall. The wall is the map's, or with `wallEntity` a moving thing's
+// (a vehicle's side) at the offset `wallAt`.
 struct Victim final : WebBlanketWorld {
     bool there = true, standing = false, bones = true;
+    int wallEntity = 0;
+    Vec3 wallAt{};
     Vec3 at{5.0f, 2.0f, 3.0f};
     const float yaw = 0.6f;
     Vec3 along(float side, float up) const {
@@ -519,19 +522,24 @@ struct Victim final : WebBlanketWorld {
             }
         return false;
     }
-    bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal) override {
+    bool ray(const Vec3& from, const Vec3& to, Vec3* hit, Vec3* normal, int* entity) override {
         float best = 2.0f;
-        const auto plane = [&](float a, float b, float level, const Vec3& n) {  // a, b: the ray's ends along the plane's axis
+        const auto plane = [&](float a, float b, float level, const Vec3& n, int of) {  // a, b: the ray's ends along the plane's axis
             if (!((a - level) * (b - level) < 0.0f)) return;
             const float k = (a - level) / (a - b);
             if (k >= best) return;
             best = k;
             *hit = {from.x + (to.x - from.x) * k, from.y + (to.y - from.y) * k, from.z + (to.z - from.z) * k};
-            *normal = n;
+            *normal = n, *entity = of;
         };
-        plane(from.y, to.y, 2.0f, {0, 1, 0});
-        if (standing) plane(from.z, to.z, 6.0f, {0, 0, -1});
+        plane(from.y, to.y, 2.0f, {0, 1, 0}, 0);
+        if (standing) plane(from.z, to.z, 6.0f + wallAt.z, {0, 0, -1}, wallEntity);
         return best < 2.0f;
+    }
+    bool entity(int id, Mat4* m) override {
+        if (id == 0 || id != wallEntity) return false;
+        *m = Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {wallAt.x, wallAt.y, wallAt.z, 1}}};
+        return true;
     }
 };
 
@@ -739,6 +747,75 @@ void BlanketChecks(const msm2::assets::Archives& archives) {
         Check(ok && wallWorst <= 3e-3f && bodyOut > 0.25f && bodyOut < 0.6f,
               "the web-to-wall: the blanket's corners on the wall or the floor at its foot (worst " + std::to_string(wallWorst) + " m), its middle on the pinned body " + std::to_string(bodyOut) +
                   " m off the wall");
+    }
+    // A ped webbed against a surface that then moves (a vehicle's side: the wall is entity 40's): the frame is kept in the entity's space (0x16cbd70's
+    // surface path) and the joints that lie on it go with it (0x16ced50); with the map's wall they stay where they are.
+    for (const int entity : {40, 0}) {
+        HostWebBlankets w(archives);
+        Victim pinned;
+        pinned.standing = true, pinned.wallEntity = entity;
+        pinned.at = {5.0f, 2.0f, 6.0f - 0.165f};
+        const Vec3 hero{5.0f, 2.0f, 2.0f};
+        w.wall(7, {0.0f, 0.0f, -1.0f}, hero, pinned);
+        for (int fr = 0; fr < 90; ++fr) w.frame(false, 0.0f, kDt, hero, pinned);
+        if (w.sheets().size() != 1) {
+            Check(false, "the moving surface: a blanket");
+            continue;
+        }
+        const std::vector<Vec3> before = grid(w.sheets()[0]);
+        const Vec3 root0 = jointOf(w.sheets()[0], w.sheets()[0].model->joints[0].name.c_str());
+        // The surface and the ped pinned to it move 1.5 m along the wall and 0.6 m back in one second, then rest half a second.
+        for (int fr = 0; fr < 90; ++fr) {
+            if (fr < 60) {
+                pinned.wallAt.x += 1.5f / 60.0f, pinned.wallAt.z += 0.6f / 60.0f;
+                pinned.at.x += 1.5f / 60.0f, pinned.at.z += 0.6f / 60.0f;
+            }
+            w.frame(false, 0.0f, kDt, hero, pinned);
+        }
+        if (w.sheets().size() != 1) {
+            Check(false, "the moving surface: the blanket is still there");
+            continue;
+        }
+        const std::vector<Vec3> after = grid(w.sheets()[0]);
+        const Vec3 root1 = jointOf(w.sheets()[0], w.sheets()[0].model->joints[0].name.c_str());
+        int onWall = 0, wentAlong = 0, stayed = 0;
+        for (size_t i = 0; i < before.size(); ++i) {
+            if (std::fabs(before[i].z - (6.0f - 0.03f)) > 0.02f) continue;  // on the wall: the nudge and the lift off it
+            ++onWall;
+            wentAlong += std::hypot(after[i].x - before[i].x - 1.5f, after[i].y - before[i].y, after[i].z - before[i].z - 0.6f) < 0.03f;
+            stayed += std::hypot(after[i].x - before[i].x, after[i].y - before[i].y, after[i].z - before[i].z) < 0.03f;
+        }
+        const float rootMoved = std::hypot(root1.x - root0.x - 1.5f, root1.y - root0.y, root1.z - root0.z - 0.6f);
+        if (entity)
+            Check(onWall >= 4 && wentAlong == onWall && rootMoved < 1e-3f,
+                  "a ped webbed against a surface that moves 1.5 m along and 0.6 m back: the blanket's frame goes with it (" + std::to_string(rootMoved) + " m off) and so do the " +
+                      std::to_string(wentAlong) + " of " + std::to_string(onWall) + " joints that lie on it");
+        else
+            Check(onWall >= 4 && wentAlong == 0 && rootMoved > 1.0f,
+                  "against the map's wall the frame stays and none of the " + std::to_string(onWall) + " joints on the wall goes along (" + std::to_string(stayed) + " stay where they lay)");
+    }
+    // The Prius' JointHints (0x16cbd70): each hint the victim has goes to the grid joint nearest to it while the frame follows him (0.25 s); the
+    // fake victim has three of the eight (igLoc_head, igLoc_RT_uparm, igLoc_LF_uparm). A hinted joint's ray is thrown at the hint's place.
+    {
+        HostWebBlankets w(archives);
+        Victim lying;
+        w.wall(7, {0.0f, 1.0f, 0.0f}, heroAt, lying);
+        for (int fr = 0; fr < 90; ++fr) w.frame(false, 0.0f, kDt, heroAt, lying);
+        int nearHints = 0;
+        float worst = 0.0f;
+        if (w.sheets().size() == 1) {
+            const std::vector<Vec3> at = grid(w.sheets()[0]);
+            for (const char* name : {"igLoc_head", "igLoc_RT_uparm", "igLoc_LF_uparm"}) {
+                Vec3 hint;
+                lying.bone(7, msm2::assets::NameHash(name), &hint);
+                float best = 1e9f;
+                for (const Vec3& p : at) best = std::min(best, std::hypot(p.x - hint.x, p.z - hint.z));
+                nearHints += best < 0.2f, worst = std::max(worst, best);
+            }
+        }
+        // (A hinted joint lies where its sweep's sphere of CollisionRadius 0.2 m touched the body's spheres about the hint, so up to their radius beside it.)
+        Check(w.hinted() == 3 && nearHints == 3, std::to_string(w.hinted()) + " grid joints have a hint on a victim with three of the Prius' eight; a joint lies by each (the farthest " +
+                                                     std::to_string(worst) + " m beside its hint)");
     }
 }
 
