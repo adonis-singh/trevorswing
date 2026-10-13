@@ -207,6 +207,7 @@ public:
     // An actor event of the stealth takedown's component (0x10f87d0 / 0x10f83c0) to each ped of the move's target list (count at +8, handles from +0): the ped's own
     // Conduits answer it (actor_events.h EnemyActorEvent).
     void sendToTargets(const uint8_t* list, uint32_t hash) const;
+    void sendFinisherVictim(uint32_t handle, uint32_t hash, uint8_t b) const;
     const msm2::wamtarget::Transform* transformOf(uint64_t actor) const;
     // MSM2's bounds centre height of an actor (its object +0x40 y above the feet): a ped's, else the hero's standing.
     float boundsCenterHeight(uint64_t actor) const;

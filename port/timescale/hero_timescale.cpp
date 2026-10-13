@@ -277,4 +277,25 @@ bool SetActorTimeScale(float* requested, float scale) {
   return true;
 }
 
+void HeroChannelEvents(HeroManager& m, const System& s, ChannelEnv& e) {
+  for (uint32_t c = 0; c < uint32_t(kChannels); c++) {
+    uint8_t* w = m.b + kWatchBase + 8 * c;
+    const float v = s.at<float>(System::kScale + 4 * size_t(c));  // 0x2daf300
+    float& prev = *reinterpret_cast<float*>(w);
+    uint8_t& rose = w[4];
+    uint8_t& fell = w[5];
+    if (v >= prev) {  // vcomiss ; jae: not for a NaN
+      if (v > prev && !rose) {
+        e.Post(kEventScaleRises, c);
+        rose = 1, fell = 0;
+      }
+    } else if (!fell) {
+      e.Post(kEventScaleFalls, c);
+      rose = 0, fell = 1;
+    }
+    if (v == 1.0f || v != v) rose = fell = 0;  // vucomiss ; jne: a NaN does not branch away
+    prev = v;
+  }
+}
+
 }  // namespace msm2::timescale
