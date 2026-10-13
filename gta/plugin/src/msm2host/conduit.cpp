@@ -356,4 +356,42 @@ std::vector<uint32_t> Conduits::soundEvents() const {
     return v;
 }
 
+std::unique_ptr<Conduits> HeroConduits(const msm2::assets::Archives& archives, std::function<std::string()> groundMaterial) {
+    static const std::vector<std::string> kConduits = {
+        "conduit/characters/hero/hero_aud_spider_pete/hero_aud_spiderPete.conduit",
+        "conduit/characters/hero/hero_aud_shared_spiderhero/hero_aud_shared_spiderhero.conduit",
+        "conduit/characters/hero/hero_aud_shared_generic/hero_aud_shared.conduit",
+        "conduit/characters/hero/hero_spider_shared_i30/hero_i30_shared_traversal.conduit",
+        "conduit/characters/hero/hero_Spider_Shared_i30/hero_i30_shared_combat.conduit",
+        "conduit/characters/hero/hero_spider_shared_i30/hero_i30_shared_generic.conduit",
+        "conduit/characters/hero/hero_negative_spider_man/hero_negative_spider_man.conduit",
+        "conduit/characters/hero/hero_spider_miles_i30/hero_i30_spider_peter.conduit",
+        "conduit/characters/hero/hero_aud_vanity_spim_default/hero_aud_vanity_spip_default.conduit",
+    };
+    return std::make_unique<Conduits>(archives, kConduits, [groundMaterial](const std::string& source, const std::string& name) {
+        if (name == "kIsLocalHero" || name == "kIsHeroPeter") return ConduitValue::Num(1);
+        if (name == "kWetHeight") return ConduitValue::Num(0);
+        if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0) return ConduitValue::Num(0);  // Miles, MJ, black webs, ...
+        if (name == "kMissionName" || name == "kObjectiveName" || name == "kAppearanceName") return ConduitValue::Str("");
+        if (name == "kName" || name == "kHeroCharacterName") return ConduitValue::Str("Spider-Man");
+        if (name == "kAssetName") return ConduitValue::Str("actors/hrm_bdy_firsthero/hero_spiderman.actor");
+        if (name == "MoversGroundMaterial") return ConduitValue::Str(groundMaterial());
+        throw std::runtime_error("Conduit: " + source + " " + name + " is not hosted");
+    });
+}
+
+std::unique_ptr<Conduits> EnemyConduits(const msm2::assets::Archives& archives) {
+    static const std::vector<std::string> kEnemyConduits = {
+        "conduit/characters/enemy/enm_aud_vanity_hunter_default/enm_aud_vanity_hunter_default.conduit",
+        "conduit/characters/enemy/enm_aud_thug_melee/enm_aud_shared.conduit",
+        "conduit/characters/enemy/enm_I20_Thug_Combat/enm_I20_Thug_Combat.conduit",
+    };
+    return std::make_unique<Conduits>(archives, kEnemyConduits, [](const std::string& source, const std::string& name) {
+        if (name == "kAssetName") return ConduitValue::Str(kEnemyConduitsActor);
+        if (name == "kHeroCharacterName") return ConduitValue::Str("Spider-Man");
+        if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0 || name.rfind("kHas", 0) == 0) return ConduitValue::Num(0);
+        throw std::runtime_error("enemy Conduit: " + source + " " + name + " is not hosted");
+    });
+}
+
 }  // namespace msm2host
