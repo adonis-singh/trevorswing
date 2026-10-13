@@ -820,3 +820,19 @@ Mutants (each built and run, the output read; restored with git checkout + touch
 - The reset/push order (above). The pre-chain moment of the host's `camWorld_` (target frames) at the push is now earlier in the frame than before; only the hand-back frame changes.
 - 5642 (crawl Enter): the take's combat actor jumps 6.9 m on the request; the host has no wall crawl in this test, so that case is not checked.
 - Not run live (the lead does): the effect on cam6-run's row 379.
+
+## Lead review of round seven (claude, 2026-10-13)
+
+A Sonnet 5.5 round. Three commits cherry-picked on main 2164f9d77, whole tree built.
+- The fix is in the right place: the manager's selection (and with it the follow request's push) runs before the follow camera's frame,
+  as the round read it in 0x35df670 / 0x2986790 and in dev/camera-10's call order; the combat camera's own frame stays after it.
+- [run] 18 exact-name tests pass (combat_camera_host with its two new checks among them); camera_host (heavy) passes.
+- Lead mutants: half the blend time handed to `activateFrom`: combat_camera_host fails. **The request's `reset(w)` removed before the
+  push: every test passes.** Nothing checks what the follow camera's reset does at the hand-back (the round's own survivor was the
+  order of the two; mine is the reset itself). Open, with the round's "whether the activation matrix equals the exe's after
+  0x3344360 on a combat hand-back is unchecked": the next camera round's first item is a check of the follow camera's state on the
+  hand-back frame (dev/camera-10 at 7693 has the follow actor's first update).
+- [run] Live, `combat_camera 1`, session cam7-run-20261013-112831 (the scene of cam6-run): at the hand-back (row 380) host_cam steps
+  0.095 m, as the rows before (0.094) and after (0.095); in cam6-run that row stepped 0.000. No fatal in script.log.
+- Not measured: MSM2's own step on the request's frame (the round's take plan: hooks on the blend update 0x2987f60 and the top node
+  0x2985240, `fight:12,leave:20`). The switch stays off by default (the user, 2026-10-13: "the default is good").
