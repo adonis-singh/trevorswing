@@ -508,6 +508,7 @@ int main(int argc, char** argv) {
         return 2;
     }
     GameMxcsr game;
+    if (std::getenv("WEBTHROW_NOFACE")) g_whipFaceTarget = false;  // round two C: the rig without faceTarget
     const auto show = [](const char* what, const Result& r, const FloorWorld& w) {
         std::printf("      %s: %s\n        web_whip %d frames, a held rope in %d of them (first in frame %d, most %d at once, far end within %.2f m of the target), held at the end %d; "
                     "ped hits %d, taken %d, released %d (ragdoll %d); vehicle taken %d, moved %d, thrown %d, dropped %d\n",

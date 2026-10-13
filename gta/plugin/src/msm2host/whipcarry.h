@@ -26,6 +26,7 @@
 namespace msm2host {
 
 inline bool g_whipFollowEnd = false;  // EXPERIMENT (round two B)
+inline bool g_whipFaceTarget = true;  // EXPERIMENT (round two C): webwhip.cpp faceTarget
 
 struct WhipCarry {
     enum class Stage { None, Line, Pull, Carry, Thrown };
