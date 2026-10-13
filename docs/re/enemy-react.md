@@ -762,3 +762,26 @@ read it there), no result; read whole, 40 instructions; port: WallFlopUpdate). W
    true, `[st +0x1f0] |= 2` and `0x3676910(st +0x78, 4)` (phase 4, the bot leaves the wall). Any other phase (2, 4, 5, ..., negative): nothing.
 3. `0x891f90(st)` always.
 4. `0x893080(st, 0)` (WallFlopToLocal with only the velocity) as the tail.
+
+**Phase 0, 0x894d30** (the Update's phase 0 "the bot is carried to the wall"; rcx the state `st`, xmm1 = dt; 324 instructions read whole; port: WallFlopCarry). Constants: 0.5f (0x52f7df0), 1.0f
+(0x52f5cb8), 12.0f (0x5319ccc), the |x| mask (0x52f5ab0), -0.0f (0x52f8d60). `M` = the actor's transform matrix [[st +0x18]] (the default matrix 0xa019980 without a transform), rows
+R0 R1 R2 and the translation row (X, Y, Z); `P` = 0x404400(st) (the actor's position, as in the start). nx ny nz = st +0x1b0/+0x1b4/+0x1b8 (the horizontal normal), w = st +0x180/+0x184/+0x188,
+reach = +0x1e4. In order:
+1. The target point: tx = reach x nx + w.x; ty = reach x ny + P.y; tz = reach x nz + w.z (the saved flags al = [st +0x1f0]).
+2. Gravity and the step velocity: vy' = dt x [st +0x9c] + [st +0x1a8], stored at +0x1a8; sx = ([st +0x1a4] + [st +0x1a4]) x 0.5; sy = (the old +0x1a8 + the new) x 0.5; sz = ([st +0x1ac] +
+   [st +0x1ac]) x 0.5.
+3. Flag bit 0 CLEAR (the bot is thrown with a velocity): step = (sx, sy, sz) x dt.
+4. Flag bit 0 SET (the bot stands): t = `0x28cc750(anim, 0)` (the layer-0 time); `0x28cc700(anim, 0)` (the instance's +0x404, ignored); c = [st +0x1cc].
+   a. NOT (t >= c) (`jae`): the engine's solve `0x28c9600(anim, out, 0, params)` with params = {tx, ty, tz, 12.0f, 0.0f, c} and a word 0x0100: step = out (3 floats).
+   b. t >= c and c > [st +0x1c8] (`jbe`): d = (tx - X, ty - Y, tz - Z); `0x28cbd60(anim, block, c, t)` (the travel back from c to t); T = block +0x14/+0x18/+0x1c; step = (((R1.x y +
+      R0.x x) + R2.x z) + d.x, ((R1.y y + R0.y x) + R2.y z) + d.y, ((R1.z y + R0.z x) + R2.z z) + d.z) with (x, y, z) = T.
+   c. t >= c and not c > [st +0x1c8]: `0x425ee0(anim, block)` (copies the anim's frame root block, anim +0x538, 0x78 bytes except the padding after its first byte), T as in b, step =
+      the same sums WITHOUT d.
+   Then [st +0x1c8] = t; [st +0x1a4] = (1/dt) x step.x; [st +0x1ac] = (1/dt) x step.z (the vertical velocity +0x1a8 is not touched); the flags byte is read again.
+5. The way left: dx = tx - X, dz = tz - Z; big = max(|dz|, |dx|); (a, b) = (dx, dz) / big; big2 = max(max(|step.y|, |step.z|), |step.x|); u = step / big2. rest = [st +0x1e8] - [st +0x1e4].
+   rest > 0 (`jbe` else): far = 0 < big ? sqrt(b^2 + a^2) x big : 0; covered = 0 < big2 ? sqrt((uy^2 + ux^2) + uz^2) x big2 : 0; ratio = (far - covered) / rest; else ratio = 1.0.
+6. u = 1 - min(max(ratio, 0), 1). dir = (nx, ny, nz), negated (xor with -0.0) when [st +0x1f0] bit 2 is set. face = `SlerpDir 0x3129880(facing [st +0x1bc], dir, u)`;
+   big3 = max(max(|z|, |y|), |x|); big3 > 0: face scaled by 1/big3, then by 1/length ((y^2 + x^2) + z^2), else left.
+7. `[[st] +0xa8](st, step, face, dt, 1)` = BotStateBase's vf21 0x32e85d0: the bot is moved by the step and turned to the facing.
+What the bot does: while thrown it flies on its velocity with gravity; while it stands, it is moved by the clip's own root motion toward the wall point (or along it once the clip's wall time
+has passed), and its facing is turned toward the wall's normal as it arrives.
