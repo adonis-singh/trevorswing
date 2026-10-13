@@ -3821,3 +3821,19 @@ start he is "aware" (GTA's line of sight in front) and gets nothing: that is the
 - No oracle (no function was ported); the perception side (why a web hit starts BehaviorConfirming, what sets kDirection, the warp) is located, not read. React_Webbed_Partial (layer 3) not baked or shown.
   The third hit's heading snap, BotStateWebStruggle's struggle away from a wall and the PlayAnim StandToAggro after the clip are not hosted. The r180 side's turn starts 3 frames late against webopen-1.
   No live run (the lead's). The plugin (mingw) was not built here; the pack install and GTA boot are the lead's.
+
+## Lead review of round thirty-one (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "the ped just stands normally when webbed up?". Three commits cherry-picked on main, built; the bake's
+pack installed (`anim/pack.py install`, GTA down) and GTA cold booted.
+- [run] 14 exact-name tests pass. No mutant of my own (the round's nine are in the code I would have picked from).
+- [run] Live p-rbback-20261013-154.. (three RB taps at a ped 8.6 m off with his back turned): the `enemy` column shows phase 8
+  `standtotense_v01d29c7e` after the first hit, then `react_impactweb`, `react_webbed_towall`, `react_webbed_wall` at the third; no
+  fatal. Sheet looked at: he turns round to face Trevor after the first shot and stands tensed with the web on him until the third
+  knocks him to the wall.
+- What this does NOT change, and why the user's clip looked as it did: a ped that already faces Trevor counts as aware, and MSM2 plays
+  nothing on hits one and two for an aware enemy either (its aware enemies are fighting). In the clips the ped "stands normally"
+  because combat_check.py gives its test peds TASK_STAND_STILL for 30 s; in free play GTA's own AI has an aware ped that is hit flee
+  or fight. A fair clip of an aware ped needs a ped the script does not pin.
+- Open, as the round says: React_Webbed_Partial (the arms' layer at the third hit) not baked or shown, BotStateWebStruggle away from
+  a wall, the heading snap at the third hit, the StandToAggro after the clip; why a web hit starts the behaviour is not read.

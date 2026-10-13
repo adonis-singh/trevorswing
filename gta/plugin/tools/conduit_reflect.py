@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes gta/plugin/src/msm2host/conduit_reflect.inc: the reflected fields and enums of the actor events the hero's
 audio Conduits read (msm2host/conduit.h), from data/re/reflect.tsv and data/re/enums.tsv (Spider-Man2.exe's
-reflection data) and the hero's Conduits in the install (msm2host/hero_audio.cpp kConduits).
+reflection data) and the Conduits of the hero, the GTA peds' enemy (msm2host/conduit.cpp) and the web shooter's shots (the install's weapon config).
 
 usage: data/venv/bin/python gta/plugin/tools/conduit_reflect.py
 """
@@ -12,13 +12,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(ROOT / "assets"))
+from msm2lib import config  # noqa: E402
 from msm2lib.config import Reader  # noqa: E402
-from msm2lib.core import crc32_name, crc64_path, read_dat1_sections, toc  # noqa: E402
+from msm2lib.core import crc32_name, crc64_path, extract_by_name, read_dat1_sections, toc  # noqa: E402
 
-CONDUITS = [l.split('"')[1] for l in (ROOT / "gta/plugin/src/msm2host/hero_audio.cpp").read_text().splitlines()
+CONDUITS = [l.split('"')[1] for l in (ROOT / "gta/plugin/src/msm2host/conduit.cpp").read_text().splitlines()
             if l.strip().startswith('"conduit/')]
 SOUND = {"kSound", "kWWise"}
-CODES = {"f": "Bool", "b": "Enum", "2": "U32", "8": "F32", "a": "String", "6": "U32"}
+CODES = {"0": "Bool", "f": "Bool", "b": "Enum", "2": "U32", "8": "F32", "a": "String", "6": "U32"}
 
 
 def conduit(t, path):
@@ -30,10 +31,22 @@ def conduit(t, path):
     return Reader(dat1, off, False).obj(off)[0]
 
 
+def shot_conduits():
+    """The Conduits of the web shooter's shot actors (the weapon config's ShotList ShotAsset -> the actor's ConduitComponent Mappings)."""
+    weapon = config.parse_config(extract_by_name("configs\\equipment\\wpn_web_shooter_weapon.config"), typed=False)
+    out = []
+    for item in weapon["Content"]["ShotList"]:
+        actor = item["Shot"]["Obj"]["ShotAsset"]
+        for m in config.parse_actor_component(extract_by_name(actor.replace("/", "\\")), "ConduitComponent", typed=False)["Mappings"]:
+            if m not in out:
+                out.append(m)
+    return out
+
+
 def main():
     t = toc()
     used = collections.defaultdict(set)
-    for p in CONDUITS:
+    for p in CONDUITS + shot_conduits():
         for e in conduit(t, p)["Events"].values():
             for f in e["Filters"]:
                 if not any(r["Type"] in SOUND for r in f["Response"]):

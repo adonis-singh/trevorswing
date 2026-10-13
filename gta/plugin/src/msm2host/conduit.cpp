@@ -6,6 +6,7 @@
 #include <cstring>
 #include <stdexcept>
 
+#include "msm2/web_shooter_config.h"
 #include "wwise_engine.h"
 
 namespace msm2host {
@@ -329,9 +330,11 @@ void Conduits::respond(const ConduitEvent& e, double now, std::vector<ConduitRes
             bool pass = true;
             for (const Selector& s : f.selectors) pass = pass && holds(s, e);
             if (!pass) continue;
+            bool responded = false;
             for (const Response& r : f.responses)
-                if (r.audible) out.push_back(build(r, e));
-            const bool responded = !f.responses.empty();
+                if (r.audible) out.push_back(build(r, e)), responded = true;
+            // A filter with only visual responses (VFX, decals) does not end the walk: dev/rbaudio-1's WebProjectileHitEvent runs "web projectile hit generic" (Unresponded,
+            // VFX and a decal) and still sounds WPN_gdgt_webShooter_bullet_impact from the filter after it.
             if (responded) f.lastFired = now;
             if (responded && f.stopWhenResponded) return;
         }
@@ -391,6 +394,18 @@ std::unique_ptr<Conduits> EnemyConduits(const msm2::assets::Archives& archives) 
         if (name == "kHeroCharacterName") return ConduitValue::Str("Spider-Man");
         if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0 || name.rfind("kHas", 0) == 0) return ConduitValue::Num(0);
         throw std::runtime_error("enemy Conduit: " + source + " " + name + " is not hosted");
+    });
+}
+
+std::unique_ptr<Conduits> ShotConduits(const msm2::assets::Archives& archives) {
+    const msm2::weapon::WebShooterConfig cfg = msm2::weapon::LoadWebShooterConfig(archives);
+    if (cfg.shots.empty() || cfg.shots[0].shotAsset.empty()) throw std::runtime_error("the web shooter's config names no shot actor");
+    std::vector<std::string> paths;
+    const msm2::assets::ConfigNode component = msm2::assets::ActorComponent(archives, cfg.shots[0].shotAsset, "ConduitComponent");
+    for (const msm2::assets::ConfigNode& m : component.at("Mappings").items) paths.push_back(m.text);
+    return std::make_unique<Conduits>(archives, paths, [](const std::string& source, const std::string& name) {
+        if (name.rfind("kIs", 0) == 0 || name.rfind("kDoes", 0) == 0) return ConduitValue::Num(0);  // not Mary Jane, not the black webs
+        throw std::runtime_error("shot Conduit: " + source + " " + name + " is not hosted");
     });
 }
 

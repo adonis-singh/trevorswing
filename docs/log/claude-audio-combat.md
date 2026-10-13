@@ -970,3 +970,154 @@ merge of main cherry-picked on main (over the spider sense's look), built.
   run post 2b99dcb7 and a80b34fd (7 each), so those two ids are the perfect dodge's only, or the round's table is wrong there.
 - Not hosted, as the round says: the RB shot's own fire and impact sound (not found in the install's clips, VFX or Conduits), the
   thrown / yanked enemy's react sounds, the slow motion's start, landing sounds, the car on the web (left silent by choice).
+
+## Round nine (Sonnet): the web shot's own sounds (2026-10-13)
+
+**Asked** (the lead; the user on the RB clip: "web 2 wall audio seems desynced with his actions (or maybe just no audio for the first 2 web shots?)"): decode dev/rbaudio-1 for what MSM2 plays at each
+RB shot and at its hit, host it, check it offline with mutants; threat_check.py --sound's late loop; the lead's three doubts. Commits on claude-audio-combat (merge of main 21c3b0d58):
+ceadf8316 (the hosting), the tests (webshooter_host), the blanket, the harness. Tags: [take] dev/rbaudio-1 (hit_audio.spec + fight_min.spec; scratch scripts deleted), [install] Conduits / configs,
+[exe] a constant found in the exe's code (crc32 of the class name searched in .text, mapped by pdata), [run] a test, [read] read only. Nothing ran in a game and nothing was heard.
+
+### 1. What MSM2 plays at each RB shot [take]
+How I decoded it: every `ak_post_event` (id, object, position), `cond_sound` (the Conduit response's name, which tells a Conduit post from a clip SoundEvent), `ak_set_switch` and
+`state_enter` (vtable -> class by data/re/rtti.tsv: HeroStateStationaryFire, HeroWeaponStateFiring, IdleReady) on the frames of the six plan steps; names from data/msm2/wwise_names.tsv; the
+object column is the emitter's distance from the hero (the projectile's emitter is its own: 0.5 .. 1.1 m at the shot, 15.4 m at the hit). **Round eight's "not found anywhere" was wrong: the
+shot's sounds are the shot actor's own Conduit** (the weapon config's ShotList[0].ShotAsset = wpn_Web_Shooter_Projectile.actor, whose ConduitComponent maps wpn_web_shooter_projectile.conduit);
+round eight scanned the hero's and the enemy's Conduits only.
+
+| tap (rb*3, 15.5 m) | Firing entry | MSM2 posts | object | event [install] |
+|---|---|---|---|---|
+| 1 | 3381 | 3384 WPN_gdgt_webShooter_bullet_shoot (bfaf8089); 3385 HAP_Hero_WPN_Web_Shoot_Switch (3399906b) with the switch HAPTICSWEBSHOTHANDPAN = RIGHT (cee10f1e); 3401 WPN_gdgt_webShooter_bullet_impact (87b3b6ba), Material=KNONE | the shot's own emitter (shoot, impact); the hero (switch) | ProjectileFlyingStartEvent 80f6a3ca [SourceIsHero=1]; HeroGadgetVibrationEvent 2c44349e [Webshooter R]; WebProjectileHitEvent 1690ac31 [SourceIsHero=1, HitWater=0] |
+| 2 | 3398 | 3400 shoot; 3401 Web_Shoot_Switch with LEFT (16c9a0e3); 3417 impact | same pattern, its own emitter | same |
+| 3 | 3415 | 3417 shoot; 3418 Web_Shoot_Switch RIGHT; **3434: Wpn_Gdgt_Web_Shooter_Splash (705a20db), Wpn_Gdgt_Web_Shooter_Burst (489473f0), WPN_gdgt_webShooter_bullet_impact, then WPN_Web_FullyWebbed (b193a923)** in that order | Splash / Burst / impact on the third shot's emitter; FullyWebbed on the enemy | WebShooterSplashZoneEvent 796ffa85 [other_suit_equip], WebProjectileHitEvent, TargetWebbedEvent |
+The same in the other bursts: 5476 / 5494 / 5511 -> 5485 / 5503 / 5520 (the third with Splash, Burst, impact, FullyWebbed at 5520, then BotWallStuckEvent's Stop_OBJ_Yanked_Flewby at 5523 and
+5534, with ENM_NV_DEATH_MASTER and Stop_WPN_Player_Venom_Stun_Loop at 5523); single taps 4102 -> 4110 (5.96 m: eight frames; Material=KNONE on the ped) and 5004 -> 5007 (a hit on the map 1 m
+away: Material=KMETALTHICK on the shot's emitter). Reading it:
+- The shot sound is at the shot's creation frame (the Firing entry +3 for the first tap, +2 after a re-entry, as the shot frames of dev/webshot-5); the hero's switch is one frame later, the
+  hand alternating right, left, right. The hit's sounds come one frame after the shot reaches the enemy, with the damage event's delivery: on the third shot the same frame as the webbed effect
+  (TargetWebbedEvent), the Splash and Burst first (the splash perk raises its event in the hit, before the hit event's post).
+- The splash perk (WebShooterSplashZonePerk, RegisterHit 0x159f8a0, docs/re/web-shooter.md) counts consecutive hits at one enemy: Splash / Burst on the third. A burst of three whose hits did not
+  all land on one enemy has none (3737 / 3756 / 3773 -> 3756 / 3774 / 3791 in this take: no Splash, no FullyWebbed; why it did not count is not known).
+- The user's "no audio for the first two shots" is exactly this: shots 1 and 2 had only the ped's clip sounds, the third had the effect's.
+Senders [exe]: ProjectileFlyingStartEvent in 0x166ffb0 and 0x16762b0 (projectile motions' start), HeroGadgetVibrationEvent in 0x185b670 (called from many weapon fire functions
+0x187e860 .. 0x18881b0), WebProjectileHitEvent in vf29 0x16921c0, WebShooterSplashZoneEvent in 0x159f8a0 / 0x159fb30. Only the constants were read; the timing is the take's.
+
+### 2. What is hosted now
+- webshooter.cpp: `fire()` sends ProjectileFlyingStartEvent to the shot's own object (ActorEvent::shot, actor_events.h) at the shot's creation frame, and the hero's HeroGadgetVibrationEvent one
+  frame later (FireType kWebShooter, the fired trigger's hand: the first right, then the hands take turns, as the take); `dueSounds()` at the top of each frame sends the frame before's hits:
+  WebShooterSplashZoneEvent on the third consecutive hit at one enemy, then WebProjectileHitEvent with the surface's Material (kNone on an enemy; the ray's material on the map). The shot's
+  object follows it (moveShotSound each frame).
+- conduit.cpp `ShotConduits`: the Conduits of the shot actor, read from the install at run time (the weapon config's ShotAsset -> the actor's ConduitComponent Mappings; web_shooter_config.cpp
+  gets `shotAsset`); the globals kIsHeroMaryJane / kIsHeroUsingBlackWebs are 0. hero_audio.cpp `shotEvent`: a Conduit Sound Proxy as the shot's object (the proxy pool), the Material switch
+  set on it, the posts in `audio_posts`. conduit_reflect.py reads the shot Conduits too (and the "0" field kind as a byte) so the new events' fields are in conduit_reflect.inc (eleven
+  lines added, none changed).
+- **A Conduit rule changed** (conduit.cpp respond): a filter with only visual responses (VFX, decals) no longer ends the walk when it is "Unresponded". WebProjectileHitEvent's second filter
+  (Unresponded, VFX and a decal) would otherwise stop the walk before the sound filter, and the take sounds the impact. All 21 tests that run Conduits pass with the rule; no earlier take
+  contradicted it, none proved it either.
+- Not hosted: the splash perk's effect (neighbours webbed), the shot's flight loop sound (none in the take), the stick's ENM_NV_DEATH_MASTER / Stop_WPN_Player_Venom_Stun_Loop (the kill's),
+  WPN_hunter_turret_* (a turret's, another actor).
+
+### 3. Checks and mutants [run, tools/capped.sh ctest, exact names]
+21 of 21 pass: hit_audio_host, webshooter_host, webfire_anim_host, webthrow_host, threat_audio_host, takedown_press_host, enemy_host, melee_range_host, webstrike_host, airmelee_host,
+combat_events_host, air_melee_ped_host, jump_to_air_host, lockon_host, into_collision_host, impact_sound_host, combat_camera_host, webwhip_host, melee_manager_host, dodge_host,
+melee_weblines_host. The plugin's cross build compiles web_shooter_config, conduit, hero_audio, webblanket and webshooter (build-mingw .obj).
+webshooter_host (audio_trace.h now has the shot's object, "shot N", and the hero Conduits' switches): per tap of RB x 3 at 6 m: the shoot on the shot's own object at the frame the shot
+leaves (67, 106, 146); the hero's Web_Shoot_Switch one frame after; the hand pan right, left, right; one impact on the same object, the three flights equal (7 frames; the take 17 at 15.5 m);
+the third impact on the webbed effect's frame (153); Splash, Burst on the third's object only, the order Splash, Burst, impact, FullyWebbed; behind a wall each of four shots sounds its
+impact on the map once and no splash. **On the code before this round: 17 FAILED** (`git checkout ceadf8316^ -- webshooter.cpp`, run, restored).
+Hand mutants, each built, run and read, restored with git checkout + touch: the shoot event dropped -> 3 FAILED (the three taps); the vibration one frame late -> 6 (frame and hand switch, three
+taps); everything a frame early (the hit sounds and the vibration at their cause's frame) -> 8; the hit sounds a frame late -> 3 (the impact on the effect's frame, Splash/Burst, the order);
+the impact sent to the next shot's object -> 7; the splash on every hit -> 1 ("none on the first two hits"); the hands swapped -> 3; the shoot sent to object 0 -> 3. A frame "early" for the
+shoot alone was not built.
+
+### 4. For the lead: `combat_check.py --sound --button RB --peds 1 --presses 3 --gap 0.7 --dist 8.6 --heading 100 --tail 3`, ids in `audio_posts`
+Per press: the row of the shot: bfaf8089; the next row: 3399906b; the hit's row (about eight frames after the shot at 8.6 m): 87b3b6ba. The third press's hit row (the one where `enemy` shows the webbed
+reaction): 705a20db, 489473f0, 87b3b6ba, b193a923 in one row's posts, in that order; with a wall behind within reach f6401c08 two rows later. **No b1324838 from the blanket any more**
+(at most one from the react clip: it is posted by the clip, not checked against the take), and no 87b3b6ba on the enemy after the stick. The proxy posts of a web line's far end
+(traversal impact 8ba833aa) are still not in `audio_posts`.
+
+### 5. The lead's doubts
+- **Play_WPN_Web_FullWrap three times at one wall stick** [take]: the whole take has no Play_WPN_Web_FullWrap and no bullet impact on the enemy; its one wall stick (5520 -> 5523, killed there)
+  has Stop_OBJ_Yanked_Flewby at 5523 and 5534, ENM_NV_DEATH_MASTER, the struggle loop and a pain voice, nothing else. The two blanket events' answers (WebBlanketActivateEvent: FullWrap and
+  an impact; WebBlanketSpawnedEvent: FullWrap) were round eight's reading of constants; **removed** (webblanket.cpp sends neither), the stealth takedown's blanket loses them too (its checks
+  are on the hero and did not change). The react clip's own FullWrap and Sweet stay (the take's clip variant may not carry them; unknown). Mutant: one send re-added -> webshooter_host FAILED.
+- **The sense's activate 14, stop 15 for 9 warnings** [take]: MSM2 posts chr_playable_spidey_sense_activate once at each start (3365, 3422, 3622, 3792, 4147, 4949, 5505) and
+  chr_playable_spidey_sense_lp_STOP **twice, on two consecutive frames, at each end** (3297 / 3298, 3402 / 3403, 3438 / 3439, 3660 / 3661, 3925 / 3926, 4224 / 4225, 4964 / 4965, 5523 / 5524:
+  eight of eight); its only responder is SpiderSenseWarningStopEvent and it has two senders in the exe (0x10f575e, the ported one, and 0xabd1b0, which also has a start sibling 0xabd0e0; unread).
+  So per cycle one activate and two stops is MSM2's; the host has one stop. The count of cycles for gunmen (once per warning or per halo) is not answerable from this take (its warnings are
+  the hunters'; one ranged cycle 3792 -> 3925 has activate, red twice, stop twice). Not changed: a second stop of a loop is inaudible.
+- **The dodge's 4cd7716e / 3dd26954 never posted** [read]: they are Play_FOL_Hero_Dodge_Perfect and Play_FOL_Hero_Dodge, the answers of HeroPerfectDodgeEvent (3cd06219) alone, which the
+  dodge manager sends only in mode 3 (port/state/dodge_manager.cpp:424: mode 2 sends 0x5f9ae3a4, mode 0 0xeedb2021, neither has a sound). 2b99dcb7 is Play_FOL_Player_Swoosh_Dodge and
+  a80b34fd CHR_SPIP_fol_cloth_default_jumpMed: the dodge clip's own SoundEvents, played by every dodge. So the harness's dodges (a press 0.45 s after the warning) are not in the perfect
+  mode: not a defect; a press that lands in the red window (deb4b101 / 0893302d posted, before 6fb6a587) should give the pair.
+
+### 6. threat_check.py --sound's late loop
+The order was: spawn, arm (weapon, TASK_COMBAT_PED), `log threat`, start the capture, wait for it, start the recorder, then the loop: the capture and the recorder took the 9.9 s. Now the peds
+are spawned, then the capture and the recorder start, then the peds are armed and `log threat` starts, then the loop. combat_check.py had the same order for the csv (its peds stand still, so
+no shots were lost, only ten seconds of rows before the loop): `log combat` / `since` now follow the recorder. Not run (no game).
+
+### 7. Not done / Not sure of
+- Item 4 (the thrown / yanked enemy's react sounds): not started.
+- Not sure of: that the hit event comes one frame after the hit on the map as it does on an enemy (the take: 5004 -> 5007 for a 1 m shot, so one frame is plausible, not proven); that the
+  first-shot frame offset (Firing entry +3) carries over to the host's +2 (the host keeps its shot frames, the sounds follow them); the Material of a hit on a vehicle or a ped's body is kNone
+  here, the take shows kNone on a ped only; the splash count has no time window (the perk's +0x58 = 4.0 is SplashRadius 4, not seconds; the count resets on another enemy and after the
+  third); the perk is assumed owned (it is in the recording save).
+**Shared files touched**: conduit.cpp / conduit.h (ShotConduits, the visual-only rule), conduit_reflect.inc / conduit_reflect.py, actor_events.h (ActorEvent::shot, ShotMove), hero_audio.*,
+webshooter.cpp, webblanket.cpp, web_shooter_config.* (shotAsset), tests/host/audio_trace.h, tests/host/webshooter_host.cpp, gta/harness/threat_check.py, combat_check.py.
+
+### 8. Merge of main with claude-weblines twelve (a3c17212e)
+- One number per shot: main's `Shot::id` (`++nextShot`, the renderer's) is also the shot's sound object (ActorEvent::shot); my own counter is gone. `webHits` is main's `std::vector<WebHit>`; my sound members (vibration due, hit sounds, splash count) sit beside it; the flight loop keeps main's `last` / `WebShot` push and `hitPed(..., at)` with my `moveShotSound` and hit-sound record added.
+- [run] webshooter_host, webdraw_host, webfire_anim_host, airfire_host, webthrow_host, hit_audio_host, threat_audio_host, takedown_press_host, enemy_host, melee_weblines_host: 10 of 10 pass.
+- [run] Mutants rerun after the merge (restored with git checkout + touch): the shoot event dropped -> webshooter_host 3 FAILED; the hit sounds a frame late -> 3 FAILED.
+
+## Lead review of round nine (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "web 2 wall audio seems desynced ... (or maybe just no audio for the first 2 web shots?)". The branch
+(with its merge of main, a3c17212e, where the worker resolved webshooter.cpp against claude-weblines twelve) merged into claude-phase1
+as a3254a877; one conflict of mine to resolve in gta/harness/threat_check.py (the moving-gunmen round had changed it too: the
+recorder and capture start before the peds are armed, and `since` stays from before the peds exist).
+- [run] 13 exact-name tests pass on the merged tree. No mutant of my own (the worker reran two of its after its merge).
+- [run] Live m-rb-20261013-15282..: the posts are per tap as the round says (rows 11 shoot, 12 hand switch, 21 impact; 59 / 60 / 68;
+  109 / 110; 119 splash, burst, impact, fully webbed; 121 wall stick; 127 one web wrap); no fatal.
+- **Measured in the recording's audio, and the round's result does not hold for the ear:** 25 ms RMS of combat_av.mkv (csv row 0 at
+  9.18 s of the video; ambience median 540): at the third shot the level jumps from about 900 to 2500 .. 2800 exactly at its row
+  (11.00 s), so that shot's sounds play and are in sync; at shots one and two (9.36, 10.16 s) and their impacts there is no rise at
+  all. The shoot and impact events are posted and not heard. Sent back to the worker (does the engine resolve them to media, is the
+  shot's object placed, what gain). The web shots' clip stays out of the folder until that is found.
+- [run] Live m-dodge-20261013-15..: with the script's new order the first press comes at 0.50 s (was 9.9 s); 7 presses in 14 s, health
+  500 -> 482 with drops only at the two warnings left unanswered.
+
+### 9. Follow-up: shots one and two posted, not heard (m-rb-20261013-152827)
+The lead's recording: audio_posts as expected, but the recorded audio (combat_av.mkv, 25 ms RMS and 2 .. 10 kHz band energy by me) has no rise at shoot 1 (9.36 s), impact 1 (9.53 s), shoot 2 (10.16 s), impact 2 (10.31 s); at 11.00 s (row 109, the third shoot) the band rises by 15 .. 20 dB and it stays up through the burst (row 119).
+- [read] **They do resolve**: tests/host/wwise_resolve.h resolves an event through the loaded banks' Wwise hierarchy (msm2/wwise_player.h EventVoices on init plus the bank the lookup names for every event of the hero's, the enemy's and the shot's Conduits, the plugin's loading): bullet_shoot reaches 6 sounds with their media in the bank (loudest +8 dB), bullet_impact 6 (-6 dB, the Material switch container's default is KNONE, set on the object by the host), all in one bank (bc489afd7a3ae7f1, loaded at construction: wwise.log line 11) with Splash, Burst and FullyWebbed, which are heard. Same bus chain (device 3859886410), no streamed media, no refused post in wwise.log.
+- [read] What differs: bullet_shoot sits under a state container (global state group b1bebadb, packages NONE / COMBAT / Passive / Stealth) and a character switch (CHR_PLAYABLE_SWITCH), and its node 653281414 positions the sound on an authored path ("emitter with automation"); impact under the Material switch container. With the state group at 0 the offline EventVoices reaches NO sound for the shoot (it plays 6 with NONE): but real Wwise plays a container's default for state None (AK_INVALID_UNIQUE_ID), so I do not take this as the cause; MSM2 itself leaves the group at None until a bulk reset to NONE at 4518 in dev/rbaudio-1. **The cause is not established.**
+- **Fix made on the strongest guess, not verified live**: HeroAudio now positions an emitter (SetPosition with the listener boom's remap) before its first post: a shot's object, a place's proxy and an enemy's object. Before, the post was queued in the same frame as the first (and only the frame's place() positioned it after): a Wwise game object has no position until SetPosition, and a voice started at (0, 0, 0) is attenuated away; objects used before (the third shot's slot, if an earlier web line took it) were placed. This fits "shots one and two silent, three heard" and not "the impacts heard later" (the impact's object had been placed by place() for ten frames; its -6 dB thud may simply be below the ambience: 540 median, the same recording shows nothing at the web line impacts either, which I did not check). wwise.log now notes a post Wwise refuses (playing id 0). **The lead's next recording decides: the 2 .. 10 kHz band at rows 11 and 59, with `grep refused data/gta/ctl/wwise.log`.** If the shoot is still silent, the next suspects are the state group (set b1bebadb to NONE with the other boot states in hero_audio.cpp kStates, MSM2's bulk reset does) and the instance limit of the shoot's random container (2) and the impact's (1).
+- tests/host/wwise_resolve_host (new, exact name `wwise_resolve_host`): each event with its expected class; fails when an event stops resolving. Mutants: a mistyped shoot name -> FAIL (not in the lookup); Burst expected to be silent -> FAIL. The offline check cannot see the position or the engine's voice rules, so it would NOT have caught this silence; it catches a missing event, bank, media or Play target.
+- Archives::Has(id) (public, port/include/msm2/assets.h) for the streamed-media test.
+Table (offline, [run] wwise_resolve_host; "sounds/with media/audible" = reached / media found / above -60 dB static gain):
+| event | resolves | why not |
+|---|---|---|
+| WPN_gdgt_webShooter_bullet_shoot, _impact, Wpn_Gdgt_Web_Shooter_Splash, _Burst, WPN_Web_FullyWebbed | yes (6/6/6, 6/6/6, 3, 3, 4) | |
+| Play_WPN_Web_FullWrap (3 streamed), Play_FOL_Enemy_Impact_Sweet | yes | |
+| WPN_gdgt_webShooter_traversal_shoot (16), _traversal_impact (11), HAP_Hero_Weapon_yank_gen_wDLY (2, +22 dB), Play_OBJ_Yanked_FlewbyMedium | yes | |
+| Play_FOL_Hero_Dodge_Perfect (5), Play_FOL_Hero_Dodge (4), Play_FOL_Player_Swoosh_Dodge | yes; Swoosh: 3 sounds, media found for 1 | the other two sounds' media are in no loaded bank and not streamed: open |
+| HAP_Hero_WPN_Web_Shoot_Switch, HAP_Hero_Web_Swing_Traversal_Shoot, HAP_CHR_Playable_Throwable_Whoosh_LP_gen | no speaker media | haptics: their sounds are a source plugin for the controller, not speakers |
+| Stop_OBJ_Yanked_Flewby, CHR_ENM_StealthTakedownTarget_On / _Off, Play_FOL_Hero_Dodge_TimeScale_Return, chr_playable_spidey_sense_lp_STOP | nothing to play | stop / state / switch actions only (0803 0103; 1303; 1403; 1204; 0103) |
+| chr_playable_spidey_sense_activate, _red, _red_ranged | media yes (streamed), static gain -98 .. -93 dB | the level is set by a game parameter's curve, not decided offline: **if the host never sets that parameter these are silent too** (the user heard no sense sound? not reported); worth a look next |
+
+## Lead correction and review of the follow-up (claude, 2026-10-13)
+
+- **My review of round nine was wrong where it said shots one and two are "posted and not heard".** They are heard. I had measured
+  the whole band against GTA's ambience and lined the csv up with the video by the files' lengths. With the band above 2 kHz and the
+  recording's own clocks (combat_frames.csv's raw_ns, the wav's start_raw_us, the plugin's offset_us), p-rb-20261013-154.. has a clear
+  burst at each of the three shoots (level 60 -> 850) and a larger one at the third hit.
+- **What the user heard ("audio seems desynced with his actions") was the clips' cut, not the game:** combat_check.py and
+  threat_check.py cut the wav 180 ms late, the lag of GTA's OWN sounds (demo_video.AUDIO_LAG_US), while the hosted sounds come from
+  the plugin's Wwise engine with almost none; and a wav that starts after the video was cut at 0 instead of delayed. In every clip
+  with sound the hosted sounds sat about 0.2 s before their picture. Fixed in both scripts (HOSTED_AUDIO_LAG_US = -25 ms, measured;
+  `-itsoffset` when the wav starts later); the six recordings re-cut from their mkv and wav: in the web shots' clip the bursts start
+  at 0.49, 1.29, 2.12 s against the shoot rows at 0.48, 1.28, 2.12 s.
+- The follow-up's change (an emitter is placed before its first post; a refused post is logged) is merged: harmless, and `grep
+  refused data/gta/ctl/wwise.log` is 0 after the live runs. Its `wwise_resolve_host` passes; its table's doubts stay open: the spider
+  sense's three warning events have a static gain of -98 .. -93 dB set by a game parameter the host may never set (are they heard at
+  all?), and Play_FOL_Player_Swoosh_Dodge has media for one of its three sounds.

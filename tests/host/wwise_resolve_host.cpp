@@ -1,0 +1,71 @@
+// Every Wwise event the web moves, the takedown, the spider sense and the dodge post resolves to media the engine can play (wwise_resolve.h):
+//   wwise_resolve_host <MSM2 install>
+// docs/log/claude-audio-combat.md round nine: the RB shot's shoot and impact were posted and not heard. Each event has the class it is expected to be in; the run
+// fails when one is not (an event that stops resolving, or a new one that does not).
+#include <cstdio>
+#include <cstdlib>
+
+#include "wwise_resolve.h"
+
+using namespace msm2host;
+
+namespace {
+enum class Want {
+    Plays,     // sounds with media in the bank or the install, at a gain above -60 dB
+    NoPlay,    // only stop / state / switch actions: nothing to hear (the loop's stop, the takedown's flag)
+    Haptic,    // its sounds are a source plugin (the controller's haptics): no speaker media
+    Rtpc,      // sounds with media whose static gain is below -60 dB: a game parameter's curve sets the level (not decided offline)
+};
+struct Case {
+    const char* name;
+    Want want;
+    std::vector<std::pair<uint32_t, uint32_t>> switches;
+};
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2) return std::fprintf(stderr, "usage: wwise_resolve_host <MSM2 install>\n"), 2;
+    EventResolver r(argv[1]);
+    const std::vector<Case> cases = {
+        // round nine: the RB shot (the host sets the Material on a hit; the hand's pan switch is on the hero)
+        {"WPN_gdgt_webShooter_bullet_shoot", Want::Plays, {}},
+        {"WPN_gdgt_webShooter_bullet_impact", Want::Plays, {{0xe6640542u, WwiseId("kNone")}}},
+        {"HAP_Hero_WPN_Web_Shoot_Switch", Want::Haptic, {{0xa305879du, WwiseId("HAPTICSWEBSHOTHANDPAN_RIGHT")}}},
+        {"Wpn_Gdgt_Web_Shooter_Splash", Want::Plays, {}},
+        {"Wpn_Gdgt_Web_Shooter_Burst", Want::Plays, {}},
+        {"WPN_Web_FullyWebbed", Want::Plays, {}},
+        {"Stop_OBJ_Yanked_Flewby", Want::NoPlay, {}},
+        {"Play_WPN_Web_FullWrap", Want::Plays, {}},
+        {"Play_FOL_Enemy_Impact_Sweet", Want::Plays, {}},
+        // round eight: the web line, the yank and throw, the takedown, the sense, the dodge
+        {"WPN_gdgt_webShooter_traversal_shoot", Want::Plays, {}},
+        {"HAP_Hero_Web_Swing_Traversal_Shoot", Want::Haptic, {}},
+        {"WPN_gdgt_webShooter_traversal_impact", Want::Plays, {}},
+        {"HAP_Hero_Weapon_yank_gen_wDLY", Want::Plays, {}},
+        {"HAP_CHR_Playable_Throwable_Whoosh_LP_gen", Want::Haptic, {}},
+        {"Play_OBJ_Yanked_FlewbyMedium", Want::Plays, {}},
+        {"CHR_ENM_StealthTakedownTarget_On", Want::NoPlay, {}},
+        {"CHR_ENM_IsStealthTakedownTarget_Off", Want::NoPlay, {}},
+        {"chr_playable_spidey_sense_activate", Want::Rtpc, {}},
+        {"chr_playable_spidey_sense_red", Want::Rtpc, {}},
+        {"chr_playable_spidey_sense_red_ranged", Want::Rtpc, {}},
+        {"Play_FOL_Hero_Dodge_TimeScale_Return", Want::NoPlay, {}},
+        {"chr_playable_spidey_sense_lp_STOP", Want::NoPlay, {}},
+        {"Play_FOL_Hero_Dodge_Perfect", Want::Plays, {}},
+        {"Play_FOL_Hero_Dodge", Want::Plays, {}},
+        {"Play_FOL_Player_Swoosh_Dodge", Want::Plays, {}},
+    };
+    int bad = 0;
+    for (const Case& c : cases) {
+        const EventResolver::Result x = r.resolve(WwiseId(c.name), c.switches);
+        // A Play action that reaches no sound, or sounds none of which has its media, is a failure whatever the expectation; the rest are classed.
+        const bool haptic = x.sounds && !x.withMedia, rtpc = x.withMedia && !x.audible;
+        const Want got = x.ok() ? Want::Plays : x.noPlay ? Want::NoPlay : haptic ? Want::Haptic : rtpc ? Want::Rtpc : Want::Plays;
+        const bool fine = got == c.want && (x.ok() || x.noPlay || haptic || rtpc);
+        std::printf("%-4s %-44s sounds %2d media %2d audible %2d (bank %d, streamed %d, prefetched %d) loudest %6.1f dB %s\n", fine ? "ok" : "FAIL", c.name, x.sounds, x.withMedia,
+                    x.audible, x.inBank, x.streamed, x.prefetched, x.loudestDb, x.why.c_str());
+        bad += !fine;
+    }
+    std::printf(bad ? "%d FAILED\n" : "all ok\n", bad);
+    return bad != 0;
+}

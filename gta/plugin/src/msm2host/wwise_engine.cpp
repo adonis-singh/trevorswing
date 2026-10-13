@@ -457,7 +457,9 @@ void WwiseEngine::auxSends(uint64_t obj, const std::vector<std::pair<uint32_t, f
 
 uint32_t WwiseEngine::post(uint32_t event, uint64_t obj) {
     if (!loadBankOf(event)) return 0;
-    return ak_->postEvent(event, obj, 0, nullptr, nullptr, 0, nullptr, 0);
+    const uint32_t playing = ak_->postEvent(event, obj, 0, nullptr, nullptr, 0, nullptr, 0);
+    if (!playing) std::fprintf(log_, "event %u on object %llu: Wwise refused the post (playing id 0)\n", event, static_cast<unsigned long long>(obj));
+    return playing;
 }
 
 void WwiseEngine::trigger(uint32_t trigger, uint64_t obj) { ak_->postTrigger(trigger, obj); }

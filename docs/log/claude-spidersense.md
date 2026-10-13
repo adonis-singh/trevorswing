@@ -212,3 +212,106 @@ cherry-picked on main, built.
 - Open, as the round lists: the ring's size against the head (3.0 head widths for MSM2's 3.9), the red stronger on dark ground, the
   bells flat, the ring gone at the stop where MSM2's lingers about 10 frames, the enemy markers and the perfect dodge's screen effect
   not drawn. All shapes are measured from 720p footage (the install's effects are material graphs): ours in that sense.
+
+## Gunmen that move between their shots (Sonnet, 2026-10-13)
+
+The user (2026-10-13), asked whether gunmen standing still between the host's shots is acceptable: "moving is better." Task: they reposition,
+strafe, keep a distance, face the hero and step back when he closes in, and still fire only the host's warned, timed shots. The timing, the
+warnings, the dodge windows and the damage filter are unchanged (threats.cpp's Idle / Aim / Cooldown, kOfferDelay .. kShotWindow as before).
+
+### What MSM2's gunmen do (the takes)
+- No MSM2 take has a gunman that moves. dev/spidersense-1 (the take with ranged attackers; ss_reg's attacker transform, 18 ranged registrations,
+  descriptor 0x0784 8b84 0700): they stand at fixed spots on roofs, 10.5 m and 33.4 m above the ground, 13 .. 42 m from the hero; one spot's
+  coordinates are the same to 0.1 m over 1220 frames (five registrations in 20 s); between rounds the spot changes by up to 2.2 m (the scene
+  was reset). So MSM2's own ranged attackers do not reposition between shots in anything recorded. [read: tracks.py / ss.py in scratch, not kept]
+- dev/camera-6 .. -10 and dev/feedback-1 (the motorpool, wt_upd per target): the enemies there are melee hunters (axes, shields; sheets of
+  camera-6, camera-10 and frames of feedback-1 looked at: no rifle among them). The task's "hunters with rifles" is not in these takes.
+  For what it is worth as a movement reference, feedback-1's 20 hunters within 20 m of the hero: p90 speed 3.1 .. 5.1 m/s (a run), median speed
+  about 0 (they stand in a ring), they close to 2 .. 6 m. A melee ring, not a gunman's stand-off: not used for the numbers below.
+- So every number of the movement is **ours** (below); what is MSM2's is the timing of the shots and the stand-still during an attack job (a gunman
+  in MSM2 stands from the job's start to the impact).
+
+### What I tried in GTA, and what fired by itself
+- The first design, TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY with `shoot` false (and a single-shot firing pattern) between jobs, TASK_AIM_GUN_AT_ENTITY
+  from shortly before the job: **it never fired by itself** in any run (events stay blocked; the damage backstop never had to act: 0 `filtered
+  untimed=1` in the four final runs). First run mv1: 8 shots, every one but the first matched its warning (the first's register and warning came
+  before threat_check.py read the event log: the script's `since` is now taken before the peds exist).
+- Found in mv1: switching a walking gunman to the aim task takes about a second to bring him to a stop (1.5 m/s at the switch, 0.25 m/s a second later;
+  probe in scratch: stopprobe.py, spawn a ped, walk 2 s, switch; TASK_AIM 1.0 s to 0.1 m/s, TASK_AIM with instantBlend 0.6 s, TASK_STAND_STILL 0.35 s,
+  CLEAR_PED_TASKS_IMMEDIATELY + aim at once). Windows from the warning to the shot had a mean speed of 0.4 .. 0.6 m/s. Fix: a Stop mode: the
+  stand-still task first, the aim task when GET_ENTITY_SPEED < 0.25 m/s, and the hold begins kSettle (0.6 s) before a job is due, not at it.
+- GET_SCRIPT_TASK_STATUS of a task just given is not "performing" for up to about 0.25 s: the first version re-tasked every gunman 0.15 s after
+  each task (a `retask` line each time, harmless but noise). A task is not read back for 0.6 s after it was given.
+- With the hero rolling away from the gunmen (the test's dodge presses with no stick: the ground dodge goes 2.5 .. 4 m each, 28 m in 20 s) a walk
+  does not keep up: stepping back and closing in run (move blend 2.0), strafing walks (1.0). Destinations: up to six tries on the ring round the hero
+  (GET_SAFE_COORD_FOR_PED on the planned point, within 2.5 m of it, and 3 m of his height), else he stands and tries again (`blocked` line: 1 or 2 a run).
+
+### The design (threats.cpp, `steer`)
+1. Every gunman of the host has a mode: Hold (TASK_AIM_GUN_AT_ENTITY, events blocked as before), Move (TASK_GO_TO_COORD_WHILE_AIMING_AT_ENTITY: the
+   gun on the hero, `shoot` false, single-shot pattern, 6 s limit), Stop (TASK_STAND_STILL until he is slower than 0.25 m/s, 1 s at most).
+2. Hold from kSettle (0.6 s) before the job can be offered (wait and offer delay due, line of sight, a slot free: the host's own conditions) and from
+   the job's start to the shot; between the shot and the next due offer: Move. Dwell 0.5 .. 1.2 s in a hold between two moves.
+3. Where he goes (all ours): a band of 6.5 .. 12 m from the hero, preferred 9 m. Inside the band he circles 26 .. 57 deg round him (the chord stays
+   5.9 m from him at least, so nobody is walked through him), range pulled 30 % to the preferred range; nearer than 5 m he steps back (run) to the 9 m
+   ring; farther than 14 m he closes in (run). A new destination every 1.2 .. 2.4 s while moving, or 1 s into a move when out of band.
+- The host's shot (SET_PED_SHOOTS_AT_COORD), the warning, the dodge, kShotWindow's damage guard: untouched. The gun's `shoot` flag is the only
+  thing that keeps a moving gunman from firing; the guard is the backstop.
+
+### Proof (final runs from commit 476e192d3, `threat_check.py` prints items 1 to 4; every run has no `fatal` in script.log)
+Sessions (data/gta/sessions): F1 (2 gunmen, hero still, no dodge presses, 20 s), F2 (2 gunmen, `--dodge --dodge-at ranged_warning --dodge-delay 0.45
+--dodge-skip 4`), F3 (3 gunmen, as F2), FR (2 gunmen, WEAPON_CARBINERIFLE, as F2).
+1. Health drops against `shot dodged=0`: F1 12 drops / 13 shots, every drop within 2 frames of a shot (the missing drop: two hits of the same frame or GTA's regeneration; not looked into);
+   F2 4 / 4; F3 3 / 4; FR 4 / 4. No drop without a shot. `filtered untimed=1`: 0 in all four (F3 has one `filtered` of the dodged attack's own
+   immunity, untimed=0, as before).
+2. Every shot has its ranged_warning before: F1 0.85 .. 0.87 s; F2, F3, FR 0.85 .. 1.20 s (1.19 .. 1.22 in the script's timing); the hero's state at each
+   warning idle (the host never offers a job in a dodge, the report checks the state name at the warning frame): 0 failures in 13 + 13 + 12 + 12 shots.
+3. Movement. Before: the gunmen moved at most 1.32 m in 14 s (docs/log/claude-phase1.md (40)). Now, path length in 20 s / range to the hero:
+   F1 13.9 m and 14.1 m / 7.4 .. 10.8 and 7.8 .. 10.0 m (hero standing: **no gunman nearer than 7.4 m**, the band's low edge 6.5 m);
+   F2 22.9 and 19.0 m / 1.2 .. 18.5 and 2.5 .. 18.7 m; F3 16.6, 19.0, 20.1 m; FR 21.7 and 19.5 m. The nearer values (0.4 .. 3 m) in F2, F3, FR are
+   the hero's own dodge: the ground dodge with no stick flips forward 2.5 .. 4 m through the gunmen (known, docs/log/claude-phase1.md (40)); a
+   gunman holding a job stands (by design: the shot is his), steps back after it (`move kind=back` at 3.6 .. 5 m). In F3 one gunman was shoved 6.7 m/s by
+   the hero's roll at 0.4 m: the 0.47 m/s mean of F3's third window is that shove (0.96 in an earlier run, fin3), not his gait. None walked through the hero in the
+   still run; in the rolling runs the hero passed through them.
+4. From the warning to the shot the gunman's mean speed: F1 0.02 .. 0.10 m/s (13 windows), F2 0.03 .. 0.16, FR 0.01 .. 0.12, F3 0.02 .. 0.15 except
+   the shoved one; his heading within 2 deg of the bearing to the hero in the medians (maxima up to 26 deg at the settle).
+5. Contact sheets looked at (scratch look/, removed with scratch): fins (a still hero): the two gunmen stand 7 .. 10 m off in the open, one walks
+   crosswise with the pistol on the hero, then stands aiming while the halo and the white chain, then red, come on; after the shot he walks again. fin2 and
+   FR (rolling hero): the gunmen aim, the hero rolls past them and on through the fountain, they turn and follow; the last frames show the warning
+   chain from a shooter far off. One gunman lying down in fin2's sheet: the hero's roll shoved him (not a bullet; no health filter line).
+6. Existing tests (exact names, this tree's build): threat_look_host, threat_audio_host, spidersense_fx_check, enemy_host, dodge_host,
+   state_threat_queue_oracle, state_threat_window_oracle, state_spider_sense_oracle: 8 of 8 passed. Hand mutants, run live (sessions M1, M2; each on a
+   throwaway branch, deleted; the main checkout's plugin build was rebuilt from main HEAD afterwards):
+   - M1, the move task left running through the job (hold ignored in Move): the report's item 4 shows mean speeds of 1.4 .. 1.6 m/s in 12 of 13
+     windows (the clean runs: 0.02 .. 0.16). The shots, warnings and health stay right: only the stand-still check catches it, hence the `MOVING`
+     flag now in threat_check.py (mean over 0.5 m/s).
+   - M2, shooting allowed in the move task (shoot true, full auto): item 1 fails: 19 health drops against 14 shots, 6 with no shot within 2 frames, 16
+     `filtered untimed=1` lines (the backstop undid them: health 300 -> 210 in the end, from the shots that were undone and those that were not).
+   No offline test exists for threats.cpp (it needs GTA's natives); the live report is the check.
+- Wall-clock: boot 83.5 s; plugin reload with build 30 .. 60 s; a 20 s session about 70 s.
+
+### Ours
+Everything about the movement: the band (6.5 .. 12 m, preferred 9 m), the close-in and step-back ranges (14 m and 5 m), the strafe arc (26 .. 57 deg), the
+timings (kSettle 0.6 s, dwell, move durations), walk vs run, the stop by TASK_STAND_STILL, the destination search. MSM2 has no moving gunman in any take.
+
+### Not sure of
+- Whether MSM2's real gunmen (the ones in the game's later fights, a rifleman among hunters) move between shots: no take shows it, so the movement is a
+  design by feel, not a measurement. A take with a ranged enemy on the ground would give the numbers.
+- A gunman who is holding a job when the hero closes in does not step back (the shot is his); the hero can stand 0.4 .. 3 m from him. The
+  host could break the job (a timing change the task forbids).
+- Whether the stand-still before the aim lowers the gun visibly for a third of a second (the sheets show the pistol still up; not looked at frame by frame).
+- A warning-to-shot window of 0.85 s can still contain the end of a stop when a job is offered with no settle (e.g. the line of sight returns that frame):
+  one such window in an earlier run (fin2, 0.38 m/s mean: the hero's roll was next to him).
+
+## Lead review of "Gunmen that move between their shots" (claude, 2026-10-13)
+
+A Sonnet 5.5 round on the user's "moving is better." Its commits after its merge of main cherry-picked on main, built.
+- [run] 10 exact-name tests pass. threats.cpp has no offline test; the round's two mutants were run live (the move task through the
+  job; shooting allowed in the move task) and I ran none of my own.
+- [run] Live n-dodge-20261013-151917 (two gunmen, --sound, --dodge-skip 4, 36 s; the merged tree with the ring at two thirds): 22
+  shots, every one with its warning 0.85 .. 1.20 s before and the hero idle at the warning; 10 health drops (500 -> 414), every one
+  within 2 frames of a shot that was not dodged; no `filtered` line; no fatal. The first six hits are the harness's late start with
+  --sound (no press before 9.7 s: fixed in claude-audio-combat nine, not merged yet); after it only the shots left unanswered hit.
+  Sheet looked at (9.6 .. 23 s): the ring is about as wide as his shoulders now, the chain thin; the gunmen change places between
+  shots and stand aiming while the ring is on.
+- Open, as the round says: a gunman holding a job does not step back when the hero closes in; the hero's roll can shove one over; all
+  movement numbers are ours (no take has a moving gunman).
