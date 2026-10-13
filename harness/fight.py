@@ -8,7 +8,7 @@ Steps (each first walks to within its reach of the nearest target, facing it):
   x@G*N        N taps of X, G seconds apart (reach 1.6 m)       mash*N     N taps of X 0.1 s apart
   xalt@G*N     as x@G, the stick held toward the nearest and the second nearest target in turn (a new target per hit)
   sneak@S      walk round behind the nearest target that has not noticed the hero, tap X (the stealth takedown), wait S seconds (6)
-  xhold        X held 0.5 s (the launcher)                      y / yhold  Y tap (web strike) / held 1.5 s (yank), 8 m
+  xhold@S      X held S (0.5) s (the launcher)                  y / yhold  Y tap (web strike) / held 1.5 s (yank), 8 m
   rb*N         N taps of RB 0.3 s apart (8 m)                   rbhold@S   RB held S (0.9) s (the charged shot), 8 m
   jumprb@K*N   N times: a jump (A), then K (2) taps of RB 0.3 s apart in the air (the air shot), 8 m
   fight:S      S seconds of combos: walk to the nearest target (4 s at most), four X 0.4 s apart, again (fills the
@@ -439,7 +439,7 @@ def main() -> None:
                 elif name == "mash":
                     tap(B["X"]); time.sleep(0.04)
                 elif name == "xhold":
-                    tap(B["X"], 0.5)
+                    tap(B["X"], float(arg or 0.5))
                 elif name == "y":
                     tap(B["Y"])
                 elif name == "yhold":
