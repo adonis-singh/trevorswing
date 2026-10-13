@@ -387,14 +387,18 @@ public:
         loadThreatTuning(tuningDir + "threat.tsth", threatTun_);
         threats_ = std::make_unique<HostThreats>(dodge_, threatTun_,
                                                  [this](uint32_t i) { return msm2::abilitylock::Locked(lock_, i, now_); });
-        // Start's counter recovery: 0x3256ed0(actor, 0xa1d4a502, 0), layer 0's first event of the type, -1 without.
-        dodge_.attachThreats(*threats_, [this] {
-            const auto& g = anim_.heroGraph();
-            const auto* c = g.Current(0);
-            if (!c) return -1.0f;
-            const auto e = g.FirstEvent(*c, 0xa1d4a502);
-            return e ? e->time : -1.0f;
-        });
+        // Start's counter recovery: 0x3256ed0(actor, 0xa1d4a502, 0), layer 0's first event of the type, -1 without; the update's recovery block waits for the
+        // graph's layer 0 time 0x28cc750 to reach it.
+        dodge_.attachThreats(
+            *threats_,
+            [this] {
+                const auto& g = anim_.heroGraph();
+                const auto* c = g.Current(0);
+                if (!c) return -1.0f;
+                const auto e = g.FirstEvent(*c, 0xa1d4a502);
+                return e ? e->time : -1.0f;
+            },
+            [this] { return anim_.heroGraph().LayerTime(0); });
         swingEngine_.o = this;
         kickWebWorld_.o = this;
         ropeEntities_.o = this;

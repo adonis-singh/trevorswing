@@ -441,6 +441,7 @@ void HostThreats::frame(double now, float dt, uint32_t frame, const Vec3& heroPo
         const float t = at<float>(m.b, 0x1ce8);
         put<float>(m.b, 0x1ce8, (dt < t || dt < 0.0f) ? float(msm2::sf(t) - msm2::sf(dt)) : 0.0f);
     }
+    dodge_.recovery();
     st::ThreatSense(m, e);
     // HeroSpiderSenseManager's update batch 0x10f4820.
     const bool wasOn = sense_.b[0x3a0];

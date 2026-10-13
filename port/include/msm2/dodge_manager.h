@@ -149,4 +149,13 @@ struct DodgeCooldownState {
 // x component +0x18): +0x1cf4 and +0x1cf8 count down by dt (to 0 at most dt); unless the active dodge +0x1d30 is 9,
 // both are cleared outside Fall and the melee states, in Swing only once +0x1cf8 is below 0.0001.
 void DodgeManagerCooldown(DodgeManager& manager, float dt, const DodgeCooldownState& state);
+// The counter recovery block of the manager update 0x108dde0 (after the persist window's block, +0x1ce8): while +0x1cfc (Start's or the chain's recovery
+// time: the dodge clip's HeroDodgeTimeScaleStartEvent) is not below 0, the hero graph's layer 0 time at or past it starts the recovery time scale
+// 0x108a940(manager, +0x1d98 bit 0), clears that bit and puts +0x1cfc back to -1.
+struct DodgeRecoveryEnv {
+  virtual ~DodgeRecoveryEnv() = default;
+  virtual float GraphTime() = 0;                   // 0x28cc750([manager+0x48]+0x50, 0)
+  virtual void SetRecoveryMode(uint8_t mode) = 0;  // 0x108a940(manager, mode)
+};
+void DodgeManagerRecovery(DodgeManager& manager, DodgeRecoveryEnv& env);
 }  // namespace msm2::state
