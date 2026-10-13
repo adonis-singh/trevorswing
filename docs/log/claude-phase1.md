@@ -1034,3 +1034,25 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   The rate ramp was never on. So the 0.35 m the take's pair sinks between air hits is this curve; the host has neither side today.
 - Not done: the helper's builder 0x1052b40 (which config entry a hit takes: 0x1052f30, 0x1053210, the entries by the hit count), the
   config's file in the install, the hero's and the bot's side on the host.
+
+## 2026-10-13 (39): the user's notes on clips 05 .. 10; the takedown's ped no longer jumps (F07)
+
+- The user's verdicts and four answers of the day: docs/feedback/2026-10-13-phase1-clips-05-10.md and AGENTS.md "Phase 1 decisions (user,
+  2026-10-13)". 08 accepted; 05, 06, 07, 09, 10 each have a next task (F05a .. F10 in the feedback file).
+- **F07, "the ped just teleports once the takedown is done"**: measured in the clip's own session (n5td3-20261013-020035, React_Stealth_Kill_v3):
+  the ped's entity steps 3.49 m and turns 164 deg in one frame at 0.541 of its clip; in MSM2's half of the clip the body stays where it was
+  slammed. Cause [read: enemy.cpp, and run: takedown_press_host with the clip's real release time]: at the hero clip's
+  SyncedAnimReleaseEvent (2.400 s in v3) the synced move lets the guest go with nothing to follow, and the host then (a) kept the manager's
+  placement of that frame, where the manager's guest locator has already jumped (3.16 m in v3, 1.19 m in v4), and (b) from the next frame
+  placed the ped by the anchor formula, a stand-in that ignores the flip's travel. takedown_press_host did not see it: it never gave a
+  release time, and its note took the jump for the clip's own root.
+- Fix (enemy.cpp): a guest let go with no follow-up goes on from the manager's placement BEFORE the release frame and moves by its clip's
+  root motion (`Bot::rooted`, `Bot::placedBefore`). A release with a follow-up keeps the manager's placement of that frame: the launcher's
+  knock up starts from it to 0.015 m of the take (jump_to_air_host; my first version changed that too and failed that test).
+- [run] takedown_press_host now takes the release event from the hero's clip as HostMeleeSynced does and checks the ped's largest step:
+  v3 0.121 m, v4 0.088 m, v2 0.167 m, v1 0 (before: 3.158, 2.650 / 1.192, -, 1.328). 11 host tests by exact name pass. Mutants: the
+  manager's last placement kept; not rooted after the release: both fail the new check.
+- [run] Live f07b-20261013-114159 (v3): the ped's largest step 0.12 m (during the move), none at the release; the sheet shows the body
+  staying at Trevor's feet from the slam through the net.
+- Not checked against a take: the bot's position per frame after the release in MSM2 (a takedown take with the bot's transform would
+  settle whether its root moves at all there). What the video shows is that the body does not move.
