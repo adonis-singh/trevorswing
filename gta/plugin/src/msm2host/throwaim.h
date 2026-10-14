@@ -8,8 +8,9 @@
 //      kDefaultDistance 30 m: a person's launch (30 m/s, losing 0.47 of its speed a second in the air) arrives at 30 m at chest height on a 15 degree arc and at 40 m only on a
 //      26 .. 31 degree lob that is out of reach at 41 m; a thrown vehicle (84 m/s) is flat at either.
 //      A person or a vehicle in the middle of the picture is an aim (the lead's brief, round three; OURS): among the peds and vehicles the World lists, the one nearest the centre
-//      ray within kPickAngle (4 degrees: a standing person at 25 m is 1.8 / 25 = 4 degrees tall, so the ray is on him or within a body's height of him; a vehicle adds its box's
-//      angular half size), kPickMin .. kPickMax (6 .. 60 m) from him horizontally with a clear line, is the aim point at its chest (a vehicle: its box centre), led by its velocity
+//      ray within kPickAngle in the horizontal (4 degrees: a standing person at 25 m is 1.8 / 25 = 4 degrees tall, so the ray is on him or within a body's height of him; a vehicle
+//      adds its box's angular half size) and inside the picture vertically (kPickVerticalDeg 25: the camera looks 10 .. 17 degrees down, so a person standing 25 m away is 13
+//      degrees above the centre of the picture, on the street beyond where the centre ray lands: a strict 3D angle of 4 degrees picks nobody there [run, round three]), kPickMin .. kPickMax (6 .. 60 m) from him horizontally with a clear line, is the aim point at its chest (a vehicle: its box centre), led by its velocity
 //      times the flight time (one iteration), and it wins over the ray's hit unless that is nearer to him. Not the thing on his web, not the dead, not a ragdoll.
 //   2. The launch: from the thing's place at the release to the aim point, horizontally; the pitch solved for the launch speed and gravity so that it arrives at the aim point
 //      (the flatter of the two ballistic solutions; out of reach: the pitch of the longest throw).
@@ -25,7 +26,7 @@ namespace msm2host::throwaim {
 
 constexpr float kSkipStep = 6.0f;  // metres past the carried vehicle's near face the ray goes on from
 constexpr float kMinDistance = 15.0f, kDefaultDistance = 30.0f, kChestHeight = 1.3f, kRayLength = 250.0f;
-constexpr float kPickAngleDeg = 4.0f, kPickMin = 6.0f, kPickMax = 60.0f;
+constexpr float kPickAngleDeg = 4.0f, kPickVerticalDeg = 25.0f, kPickMin = 6.0f, kPickMax = 60.0f;
 constexpr float kPersonSpeed = 29.0f, kVehicleSpeed = 84.0f;  // horizontal launch speeds, m/s [run: ped 29.2, car 84 .. 92] for the lead's flight time
 constexpr float kPersonDrag = 0.47f, kVehicleDrag = 0.0f;  // 1/s, measured live (docs/log/claude-webthrow.md round two)
 constexpr float kGravity = 9.8f;  // GTA's and MSM2's (the fly back's gravity 9.8, docs/log/claude-yankport.md)
@@ -59,11 +60,13 @@ inline bool pick(World& world, const Vec3& c, const Vec3& f, const Vec3& hero, i
         const float horizontal = std::hypot(at.x - hero.x, at.z - hero.z);
         if (horizontal < kPickMin || horizontal > kPickMax) return;
         const Vec3 d{at.x - c.x, at.y - c.y, at.z - c.z};
-        const float l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-        if (!(l > 1e-3f)) return;
-        const float cosine = (d.x * f.x + d.y * f.y + d.z * f.z) / l;
-        const float angle = std::acos(std::fmin(std::fmax(cosine, -1.0f), 1.0f)) * 180.0f / kPi;
-        if (angle > kPickAngleDeg + std::atan(halfSize / l) * 180.0f / kPi || angle >= bestAngle) return;
+        const float lh = std::hypot(d.x, d.z), fh = std::hypot(f.x, f.z);
+        if (!(lh > 1e-3f) || !(fh > 1e-3f)) return;
+        // The horizontal angle between the camera's heading and the direction to him, and how far above or below the centre ray he is (pitch against elevation).
+        const float angle = std::acos(std::fmin(std::fmax((d.x * f.x + d.z * f.z) / (lh * fh), -1.0f), 1.0f)) * 180.0f / kPi;
+        const float vertical = std::fabs(std::atan2(d.y, lh) - std::atan2(f.y, fh)) * 180.0f / kPi;
+        if (vertical > kPickVerticalDeg) return;
+        if (angle > kPickAngleDeg + std::atan(halfSize / lh) * 180.0f / kPi || angle >= bestAngle) return;
         bestAngle = angle, bestAt = at, bestV = v, bestEntity = entity;
     };
     std::vector<WorldPed> peds;

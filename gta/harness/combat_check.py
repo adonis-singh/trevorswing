@@ -178,10 +178,19 @@ def main() -> None:
     aim_ped = None
     if a.aim_ped:
         parts = [float(v) for v in a.aim_ped.split("/")]
-        px, py = x + fx * parts[0] - fy * parts[1], y + fy * parts[0] + fx * parts[1]
-        aim_ped = g.parse(g.send(f"spawn_ped {a.model} {px:.2f} {py:.2f} {z:.2f} {(float(st['heading']) + 180) % 360:.1f}", 60))["ped"]
+        # placed from the shown camera's centre line (the aim is the screen's centre), DIST metres ahead of Trevor along it, SIDE metres to its right
+        g.send("log combat")
+        time.sleep(0.4)
+        g.send("log off")
+        cam = list(csv.DictReader(open(g.CTL / "combat.csv")))[-1]
+        cyaw = math.radians(float(cam["cam_rz"]))
+        cx, cy = float(cam["cam_x"]), float(cam["cam_y"])
+        cfx, cfy, crx, cry = -math.sin(cyaw), math.cos(cyaw), math.cos(cyaw), math.sin(cyaw)
+        ahead = (x - cx) * cfx + (y - cy) * cfy + parts[0]
+        px, py = cx + cfx * ahead + crx * parts[1], cy + cfy * ahead + cry * parts[1]
+        aim_ped = g.parse(g.send(f"spawn_ped {a.model} {px:.2f} {py:.2f} {z:.2f} {(math.degrees(cyaw) + 180) % 360:.1f}", 60))["ped"]
         if len(parts) > 2:
-            tx, ty = x + fx * parts[0] - fy * parts[2], y + fy * parts[0] + fx * parts[2]
+            tx, ty = cx + cfx * ahead + crx * parts[2], cy + cfy * ahead + cry * parts[2]
             g.send(f"native TASK_GO_STRAIGHT_TO_COORD v i:{aim_ped} f:{tx:.2f} f:{ty:.2f} f:{z:.2f} f:1.0 i:60000 f:0 f:0")
         else:
             g.send(f"native TASK_STAND_STILL v i:{aim_ped} i:60000")

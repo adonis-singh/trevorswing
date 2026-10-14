@@ -1386,6 +1386,17 @@ int main(int argc, char** argv) {
             g2.addPed(21, {0.4f, 0.0f, 40.0f});
             g2.addPed(20, {1.2f, 0.0f, 20.0f});
             Check(throwaim::point(g2, kCamera, hero, 0).entity == 21, "pick: the same with the nearer one listed first");
+            {  // the usual view: the camera looks 13 degrees down, the person at 25 m is 12 degrees above the centre of the picture, still in it; at 35 degrees down he is out of it
+                FloorWorld w2;
+                w2.addPed(20, {0.5f, 0.0f, 25.0f});
+                Mat4 down = kCamera;
+                down.r[2] = {0.0f, -std::sin(0.2269f), std::cos(0.2269f), 0.0f};
+                const throwaim::Point pdn = throwaim::point(w2, down, hero, 0);
+                show("a person 25 m ahead, the camera 13 degrees down", pdn);
+                Check(pdn.entity == 20, "pick: with the camera 13 degrees down (the usual view) a person at 25 m in the middle horizontally is picked");
+                down.r[2] = {0.0f, -std::sin(0.61f), std::cos(0.61f), 0.0f};
+                Check(throwaim::point(w2, down, hero, 0).entity == 0, "pick: with the camera 35 degrees down he is outside the picture (more than 25 degrees off the centre ray): not picked");
+            }
             FloorWorld h;
             h.addPed(20, {0.0f, 0.0f, 25.0f}, {3.0f, 0.0f, 0.0f});
             const throwaim::Point ph = throwaim::point(h, kCamera, hero, 0);
