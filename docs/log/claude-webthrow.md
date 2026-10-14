@@ -91,3 +91,108 @@ facing steps at most 17.8 deg a frame; without faceTarget 175 .. 180 deg off.
   and the ped's flight ends 13 m from the release (the worker: a plaza wall at 9.8 m in one run; not checked for this one).
 - Round two's rule for A (the lead's, ours): the throw converges on the camera's line of sight: the direction is from the release point to a point on the
   screen centre's ray (what the ray hits when that is far enough, else a point ahead on the camera's heading), with the upward angle solved so that it arrives there.
+
+# Round two (claude-webthrow2, 2026-10-14): where the thing goes, the throw's arm, the rig against the game
+
+Branch claude-webthrow2 on main 71cb27194. Tags: [run] ran, [read] read in code, [ours] our rule (no MSM2 original). No port changed (no oracle needed).
+Files: gta/plugin/src/msm2host/throwaim.h (new), whipcarry.h, webwhip.{h,cpp}, enemy.{h,cpp}, traversal.h, ported.cpp, main.cpp (ctl `web_throw`), tests/host/webthrow_host.cpp,
+webwhip_host.cpp, enemy_host.cpp, gta/harness/combat_check.py (`--at`, `--cam-yaw`, `--aim-car`, `--vehicle-side`, `--pre-look RX/S/RY`, saves ctl `web_throw`), throw_check.py (miss report, per-phase arm).
+
+## A. The rule as built [ours] (throwaim.h; webwhip.cpp updateAim / carryStep; whipcarry.h releaseHeading)
+1. Aim point, every frame from the yank (phase 2) to the release: World::ray from where the shown camera's centre ray passes the hero's chest plane (not from the camera behind him) along
+   the camera's own forward (pitch included), 250 m. Its first hit (the map and vehicle boxes; a ped is not in World::ray; the carried vehicle is looked through, 6 m past its face) is the
+   aim point when it is >= kMinDistance = 15 m from the hero horizontally; otherwise (a nearer hit, or none) the point kDefaultDistance = 30 m ahead along the camera's heading at 1.3 m over his feet.
+   Why 15 / 30 [run]: in the usual view the camera is 4.3 m behind and 1.3 m above his feet looking down 10 .. 17 deg, so the centre ray meets the street 2 .. 5 m ahead of him: that is not a
+   target, the throw stays the flat one. 30 m rather than 40: a person (30 m/s at launch) loses 0.47 of its speed a second in the air (fit below) and reaches 30 m at chest height on a 14 deg arc;
+   40 m needed a 26 .. 31 deg lob and was at the limit (an offline case at 40.2 m was out of reach); a thrown car (84 m/s) is flat at either.
+2. Direction at the release: from the thing's place at the release (carry.pos) to the aim point, horizontally (the state's +0x314, which turns the hero, is the heading hero -> aim point). Pitch
+   throwaim::pitch: the flatter of the two arcs that arrive at the aim point's height under gravity 9.8 and the thing's linear drag (a numeric search over the angle: the closed form has no drag);
+   out of reach: the angle that gets nearest (the longest throw), `reached` false. Launch speeds unchanged (person 1.5 x the fly back's; car 42 m/s x the PerSpinData kinetic). Person drag
+   kPersonDrag = 0.47 /s [run: the ragdoll's horizontal speed 26.2 -> 14.6 m/s in 1.4 s, and 31.4 m covered in 1.7 s against the model's 32.6 m at 0.42; 0.47 fits]; car kVehicleDrag = 0
+   [run: 83 .. 92 m/s over the first 0.5 s, no loss seen].
+3. The circle: whipcarry.h plans the release bearing from WhipCarry::releaseHeading(hero, radius, aim point): the heading from the release place to the point, where the place is the one whose
+   tangent is that heading, by fixed-point iteration from the heading seen from the hero. [run] live 3 iterations (2 .. 4 over the runs), the last pass changing the heading by
+   <= 0.00015 deg (tolerance 1e-5 rad; the change is measured as a sine: an acos of unit vectors is only good to 3e-4 in float). Each pass shrinks the change by about radius / distance (0.07 .. 0.16).
+4. Harness: ctl `web_throw` replies the last throw (aim point, whether the ray found it, release place, launch velocity, pitch, iterations); combat_check saves it, throw_check prints
+   AIM / MISS / FLIGHT / CENTRE. "Miss" = the nearest the flight path (60 Hz rows of the thing's position) comes to the aim point, 3D; the flight ends where its speed over 3 rows falls under half of the 3 rows before
+   (ground, wall, car), at most 3.5 s. For the before numbers a temporary harness switch ran the round-one rule on the same build (aim point still logged); the switch is removed.
+
+### Measured before / after [run] (plaza at 195,-933 on the stand, same plugin build, camera yaw set with --cam-yaw; "before" = round one's rule)
+Place: the plaza; the open wedge there is heading 316 .. 331 (no obstacle to 100 m at 1.1 .. 8 m over the floor, hostray scan), the walls at ~40 m are headings 33 .. 39, a wall at 29 m is heading 0, 84 m heading 60.
+(The first batches of the session ran at 150,-900, which is a road: the host dropped Trevor and Y entered a car; discarded, and --cam-yaw now waits for the host.)
+| case | aim point | release place beside the centre line | MISS before -> after (3D) | flight ends (m from release) before -> after |
+|---|---|---|---|---|
+| A ped, camera still, open | default 30 m | 2.2 m | 3.25 -> 0.51 | 28.0 -> 31.2 (lands 3.3 -> 1.7 m from the aim point) |
+| B car, camera still, open | default 30 m | 4.6 m | 9.48 -> 0.21 | 22.7 (hit the wall at 25 m) -> 79.4 (flies on past it) |
+| C ped, camera turned ~63 deg right during the spin | default | 2.2 | 14.15 -> 5.97 | 16.1 -> 24.0 (met something at (218.6,-940.4): 6 m short) |
+| D car, same turn during the carry | default | 4.6 | 6.63 -> 1.18 | 79.1 -> 79.0 |
+| E ped standing 3 m to the side, open | default | 2.2 | 3.88 -> 0.51 | 27.4 -> 31.1 |
+| F car 2.5 m to the side, open | default | 4.6 | 10.19 -> 0.09 | 21.7 (wall) -> 80.0 |
+| G ped, camera pitched up to -2.4 deg, building ahead | default (no ray hit at 15 m or more) | 2.2 | 7.57 -> 1.04 | 22.6 -> 28.9 |
+| H car, camera -0.6 deg, wall at 28.6 m | the ray's wall hit, 28.6 m | 4.6 | 6.77 -> 1.05 | 76.9 (over the wall's top) -> 28.3 (at the wall, 1.3 m from the aim point) |
+| I car, wall 84 m ahead (camera 0 deg) | the ray's wall hit, 84 m | 4.5 | 9.50 -> 15.11 | 74.5 -> 79.5: both stopped by something at (134.6,-882) / (129.5,-888), 16 m short of the wall: not a measure of the rule; it passes the centre line at 0.1 m (before 5.6 m) |
+The flight's nearest approach to the screen centre's vertical plane [run]: before 2.2 / 4.4 .. 4.5 m (the circle's radius) in the still-camera cases, after 0.0 .. 0.1 m (0.5 / 0.8 m with the camera turning: its last frames).
+Cases where it still misses: C (the camera is still turning at the release: the aim of the release step is one camera frame old, 3.5 deg x 30 m, and the ped met something 6 m short), I (an obstacle). The ped's
+arc at 30 m is 14 deg; its landing is 1.6 .. 1.7 m short of the aim point (the ragdoll's drag is a fit, not exact).
+Contact sheet looked at (A, rule 1): Trevor fires the line at the ped, pulls it in, the ped goes round him on the line with the web to his hand, and leaves toward the far building ahead; Trevor ends
+upright in the same place; the camera stands still.
+
+### Clips for the user [run] (data/scratch/claude-webthrow2/out/, with sound, trimmed to start about 1.5 s before the first motion; not copied to the Desktop)
+- web_throw_ped_lands_at_centre_av.mp4 (8.0 s; session clipped2-20261014-022159, camera yaw 100 turning right during the spin with --look 1.0/1.6/2.3, ending in the open wedge): aim point 30 m ahead (default), the ped came
+  down 1.7 m from it, 0.51 m nearest approach, passing 0.0 m from the centre line (before: 2.2 m). Sheet looked at (sheet_ped.jpg): line fired at the ped, pulled in, round him on the web, thrown up the plaza; a small
+  figure far ahead in the middle of the picture at the end; Trevor ends upright in place. Camera turn between the press and the release was measured in the run (yaw is not reproducible to better than +-8 deg: GTA turns the camera by rate x frame time).
+- web_throw_car_lands_at_centre_av.mp4 (8.6 s; session clipcar-20261014-022056): camera turns during the carry; the car passes the aim point at 0.67 m and the centre line at 0.0 m, flies 80 m to (252,-876). Sheet looked at
+  (sheet_car.jpg): the car lifted on the line, round him with the web to his hand, the camera turning with it, the car thrown out of frame to the left and far; Trevor ends crouched, then upright.
+  The car leaves the frame at 84 m/s: in the clip it is not visible landing; the landing is in the numbers, not the picture.
+Both clips are of the plaza with the camera 10 .. 17 deg down, so the aim point is the default one (the centre ray meets the street under 15 m): "lands where I look" there means along the sight line, 30 m out.
+The ray-hit aim (a wall in the middle of the picture) is in cases G, H (rows above): the car stopped 1.3 m from the wall point.
+
+## B. The throw's arm [run]
+Forearm (SKEL_R_Forearm -> SKEL_R_Hand) against the line it holds, live (throw_check.py), by phase. "Throw" = the last 37 rows before the release (the whip's phase 4); this window gives 59 / 57 mean where
+round one's 112 .. 117 were the worst frames' range.
+| | pull + spin start | spin | throw (last 37 rows) |
+|---|---|---|---|
+| ped, as built (mean / max deg) | 19.0 / 31.3 | 38.7 / 56.6 | 59.4 / 100.8 |
+| ped, the thing follows the pose's web end through the throw | 19.1 / 31.3 | 39.1 / 56.8 | 87.6 / 139.1 |
+| car, as built | 16.7 / 52.5 | 26.7 / 46.4 | 57.0 / 98.5 |
+| car, the thing follows the web end through the throw | 17.0 / 52.5 | 26.2 / 46.7 | 82.3 / 135.2 |
+What the clip does in phase 4 [run, offline pose table WEBTHROW_ARM=1]: the pose's web end swings from the front round the left to behind the hero (bearing 6 -> -168 deg in 30 frames: the same sense as
+our circle), then whips back forward along the left side (-168 -> -43 -> +2 in 12 frames, ~20 deg a frame) while the hero stands facing the aim; the release is in the middle of that whip. Our circle meanwhile
+goes on round in one sense and leaves from the hero's right (bearing ~76 at the release): the web end is 30 .. 60 deg off the thing's bearing in the throw (mean 45.8, max 161 deg), the thing is on the other side
+of him from the hand at the release.
+Tried: the thing's bearing follows the web end's (rate-limited to 24 rad/s) through phase 4, as the lead suggested, instead of the circle's plan. Offline the thing-to-web-end bearing went from mean 45.8 / max 161 to
+2.2 / 55 deg, but live the forearm-to-line angle in the throw went UP (table), the thing's bearing steps 22.7 deg a frame (13.9 before) and the vehicle's path reverses in the whip. So the web end's bearing is not
+what puts the forearm on the line (the arm swings behind and the hand is not on the web end's side of the body in the whip). Reverted; the code and its harness switch are deleted. Not tried: moving the release to
+where the web end's motion points along the aim (the release time is the clip's; the web end is on the left at it, the thing would leave from his left instead of right, which only changes the side); an IK on the arm.
+Result: B is NOT fixed. The phase-4 arm numbers are unchanged from round one's (the spin's: ped 38.7 mean, car 26.7). The hero's facing steps stayed at 17.8 deg a frame (round one's number) in every run.
+
+## C. The rig against the game on the vehicle's spin [run]
+faceTarget switched off (temporary harness switch, deleted), same scene live and offline (webthrow_host WEBTHROW_NOFACE, also deleted):
+| | hero's facing steps (max deg / frame) | total turned over spin + throw | forearm to the line in the spin |
+|---|---|---|---|
+| ped, game | 1.4 (mean 1.0) | 1 deg | 103.8 mean / 175 max |
+| ped, rig | 1.4 | -- | 108.6 mean / 125 max (rig proxy: shoulder-to-hand against hand-to-thing, not the bone forearm) |
+| car, game | 5.1 (mean 3.7) | -354 deg | 98.1 mean / 167.5 max |
+| car, rig | 5.1 (-2.9 deg/frame in the spin, -5.1 after) | | 109.4 mean; thing-to-web-end bearing 99 mean, up to 178 |
+Neither side was wrong: without faceTarget the rig and the game turn the vehicle's hero the same (5.1 deg / frame at most, the clip's 11.6 deg/frame root turn applied at a quarter) and the web end is 98 .. 178 deg off the
+thing in both. Round one's "in the game it was already right" came from its before table: its car rows (28.3 / 101.9) are the same to the decimal before and after, i.e. both measured with faceTarget in. With it
+out the car's forearm is 98 deg off in the spin live (with it 26.7). The rig's vehicle scenes are meaningful as they are.
+
+## Tests and mutants [run]
+- webthrow_host (ctest): PASS, 225 checks. New: scenarios 7 / 8 / 10 replaced by 15 aim cases (camera still at 5 headings, camera turning during the spin and the whole hold, walls at 30 / 45 / 8 m, a vehicle with a body in
+  the line, a ped 3 m to the side, turning plus a wall): aim point = the wall hit on the centre ray or the default point (0.6 m), launch heading within 0.5 deg of release place -> aim point, the flight (gravity + drag
+  of its kind) within 1 m of the aim point, and for the plain case that it leaves from 2.1 / 4.8 m beside the camera's line (where the parallel rule misses by that); releaseHeading unit cases; throwaim::point cases (looks through
+  the carried vehicle; stops at another one; a vehicle at 9 m is under the minimum). webwhip_host, webstrike_host, enemy_host (ctest) pass; webwhip_host's circle checks now expect the heading to the aim point.
+- Hand mutants (each built, run, restored): freeze the aim at the first frame: 5 FAIL; round one's rule (aim parallel to the camera): 30 FAIL; vehicle launched at the fixed pitch: 7 FAIL; no minimum distance: 3 FAIL;
+  releaseHeading without iteration: 4 FAIL; person's pitch without drag: 8 FAIL; the steeper arc instead of the flatter: 8 FAIL; the carried vehicle not skipped by throwaim::point: 1 FAIL.
+  Not covered: that webwhip.cpp passes the carried vehicle to the ray (a mutant of the call site passes: at the release the vehicle is at the side of the circle, never in the camera's line; only the
+  unit case covers the function).
+- Live: 9 cases x 2 rules above; ctl web_throw readouts in the session directories.
+
+## Not done / unsure
+- B: the arm in the throw is not on the line (59 / 57 deg mean in the last 37 rows, 100 max); one fix tried, worse. The user's "hands move weird" in the spin is the round-one number (ped 39, car 27 mean).
+- The person's landing is 1.6 .. 1.7 m short of a 30 m aim point (the ragdoll's drag is a fit: 0.47/s from three flights); far aims (> ~40 m) are out of reach for a person and he lands short (the longest throw's angle).
+- A throw with the camera turning is up to one camera frame stale (aim 3.5 deg x distance); C ended 6 m short (met something).
+- The thing is thrown at what the ray hits in the map or a vehicle; a ped in the middle of the picture is not an aim point (World::ray has no peds).
+- Not tried by hand: the camera on the user's pad; his own pitch habit decides how often the ray's hit (a wall) rather than the default point is used. In the usual view it is the default point (30 m, flat).
+- The launch speeds, the person's 1.5 x power, the car's two turns, the armed whip, the held-Triangle rule, the web ends on the thing and one web a hand are untouched.
