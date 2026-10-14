@@ -600,9 +600,10 @@ private:
     }
 };
 
-// World::stairs on for a scope.
+// World::stairs on for a scope, unless the harness has switched the stair slopes off (ctl stairs_slope 0: a before / after in one boot).
+extern bool g_stairsSlope;
 struct StairsScope {
-    explicit StairsScope(World& w) : w_(w), was_(w.stairs) { w.stairs = true; }
+    explicit StairsScope(World& w) : w_(w), was_(w.stairs) { w.stairs = g_stairsSlope; }
     ~StairsScope() { w_.stairs = was_; }
     StairsScope(const StairsScope&) = delete;
     StairsScope& operator=(const StairsScope&) = delete;

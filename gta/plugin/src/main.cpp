@@ -942,6 +942,10 @@ void handle(long id, const std::vector<std::string>& a) {
         fprintf(g_stairsTrace, "frame,qpc_us,px,py,pz,lfx,lfy,lfz,rfx,rfy,rfz,ltx,lty,ltz,rtx,rty,rtz,cx,cy,cz,lift,mover_y,mean,under,up,down,blend,weight,move\n");
         g_stairsLeft = n(a, 1);
         reply(id, "ok", path);
+    } else if (c == "stairs_slope") {
+        // stairs_slope [0|1]: the hero's mover and the stairs smoothing meet GTA's stair slopes (default) or only the tread boxes; replies the setting
+        if (a.size() > 1) msm2host::g_stairsSlope = n(a, 1) != 0;
+        reply(id, "ok", fmt("stairs_slope=%d", msm2host::g_stairsSlope));
     } else if (c == "ik") {
         // ik index x y z | ik 0
         g_ikIndex = n(a, 1);
