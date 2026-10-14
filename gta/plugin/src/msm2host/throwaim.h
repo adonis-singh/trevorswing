@@ -31,6 +31,9 @@ constexpr float kPersonSpeed = 29.0f, kVehicleSpeed = 84.0f;  // horizontal laun
 constexpr float kPersonDrag = 0.47f, kVehicleDrag = 0.0f;  // 1/s, measured live (docs/log/claude-webthrow.md round two)
 constexpr float kGravity = 9.8f;  // GTA's and MSM2's (the fly back's gravity 9.8, docs/log/claude-yankport.md)
 
+struct PickDebug { int peds = 0, skipped = 0, flagged = 0, range = 0, vertical = 0, angle = 0; float bestAngle = 0, bestVertical = 0, bestHoriz = 0; };
+inline PickDebug g_pickDebug;
+
 struct Point {
     Vec3 at{};
     bool hit = false;  // the ray's, not the default
@@ -56,23 +59,29 @@ inline bool pick(World& world, const Vec3& c, const Vec3& f, const Vec3& hero, i
     float bestAngle = 1e9f;
     Vec3 bestAt{}, bestV{};
     int bestEntity = 0;
+    g_pickDebug = {};
     const auto consider = [&](int entity, const Vec3& at, const Vec3& v, float halfSize) {
         const float horizontal = std::hypot(at.x - hero.x, at.z - hero.z);
-        if (horizontal < kPickMin || horizontal > kPickMax) return;
+        ++g_pickDebug.peds;
+        if (horizontal < kPickMin || horizontal > kPickMax) return void(++g_pickDebug.range);
         const Vec3 d{at.x - c.x, at.y - c.y, at.z - c.z};
         const float lh = std::hypot(d.x, d.z), fh = std::hypot(f.x, f.z);
         if (!(lh > 1e-3f) || !(fh > 1e-3f)) return;
         // The horizontal angle between the camera's heading and the direction to him, and how far above or below the centre ray he is (pitch against elevation).
         const float angle = std::acos(std::fmin(std::fmax((d.x * f.x + d.z * f.z) / (lh * fh), -1.0f), 1.0f)) * 180.0f / kPi;
         const float vertical = std::fabs(std::atan2(d.y, lh) - std::atan2(f.y, fh)) * 180.0f / kPi;
-        if (vertical > kPickVerticalDeg) return;
+        g_pickDebug.bestAngle = angle, g_pickDebug.bestVertical = vertical, g_pickDebug.bestHoriz = horizontal;
+        if (vertical > kPickVerticalDeg) return void(++g_pickDebug.vertical);
         if (angle > kPickAngleDeg + std::atan(halfSize / lh) * 180.0f / kPi || angle >= bestAngle) return;
         bestAngle = angle, bestAt = at, bestV = v, bestEntity = entity;
     };
     std::vector<WorldPed> peds;
     world.peds(hero, kPickMax, peds);
     for (const WorldPed& p : peds) {
-        if (p.entity == skip || p.dead || p.ragdoll || !p.visible) continue;
+        if (p.entity == skip || p.dead || p.ragdoll || !p.visible) {
+            ++g_pickDebug.flagged;
+            continue;
+        }
         consider(p.entity, {p.m.r[3].x, p.m.r[3].y + kChestHeight, p.m.r[3].z}, p.velocity, 0.0f);
     }
     std::vector<Volume> volumes;
