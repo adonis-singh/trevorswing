@@ -97,3 +97,15 @@ ped_world.h users) pass.
 - The reach by angle in the live plaza was not separated from walls and trees.
 - The kick throw (HostSyncedThrow) is kept as the last fallback; it was never reached live or in the rig after these changes; its use is countable in the csv (a `synced_throw` after `web_line_fire`), no counter was added (main.cpp is the lead's).
 - The longer ped list costs one line-of-sight ray a ped from 16 to 32 m (GtaWorld::peds); not timed.
+
+## Lead review (claude, 2026-10-14)
+
+- Stacked on main 3b1c6ddfc (7 commits, no conflict); the tree and the plugin build; [run] webstrike_host, webthrow_host, webwhip_host, webshooter_host,
+  enemy_host, ranged_target_host, synced_guest_host, takedown_press_host, finisher_press_host pass. Nothing under port/.
+- Read: case A is a defect of the lead's own hold rule of 2026-10-13 (bebddbc67): it counted the hold from the line fire's entry, the Local counts from the press,
+  so a press of 0.30 .. 0.33 s fell between the two (the lines and nothing). The new count is the Local's own ButtonHeld. Good.
+- The user's "attaching webs to them, not swinging them, then ... claw swipe ... pushes them back": none of A / B reproduced live; the lead's reading (not
+  shown): an ARMED ped (a cop: GTA's cops carry pistols) gets MSM2's Web Whip, which takes his weapon, spins it and throws it back at him; the weapon is small
+  on screen, so it reads as webs on him, a swipe of the hands and him pushed back. Asked the user.
+- Not run live by the lead (the game was held by claude-stairs2): the worker's live numbers stand (reach 14 m before, 31 m after, tap and hold; holds of
+  18 .. 24 frames swing). The lead's play-check is the user's session.
