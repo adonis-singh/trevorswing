@@ -245,6 +245,18 @@ int main(int argc, char** argv) {
         s.peds = {MakePed(1, 0, 32)};
         Check(Run(rt, s).web == 0, "a ped 32 m ahead is out of range");
     }
+    {  // [ours] kWebStrikeReachScale: the same pick built with the plugin's scale takes the install's 30 m as 60 m (Ported passes it; the peds it is given are the host's list, 32 m)
+        HostRangedTarget scaled(archives, kWebStrikeReachScale);
+        const uint8_t* rec = scaled.processorImage() + 0xd898 + 0xe0;
+        Scene s;
+        s.peds = {MakePed(1, 0, 6)};
+        (void)Run(scaled, s);
+        Check(At<float>(rec, 0x84) == 35.0f && At<float>(rec, 0x88) == 70.0f && At<float>(rec, 0x90) == 30.0f * kWebStrikeReachScale, "scaled: the angles are MSM2's, the web strike's range is its 30 m times the scale");
+        s.peds = {MakePed(1, 0, 28 * kWebStrikeReachScale)};
+        Check(Run(scaled, s).web == s.peds[0].handle, "scaled: a ped at 56 m is in range");
+        s.peds = {MakePed(1, 0, 32 * kWebStrikeReachScale)};
+        Check(Run(scaled, s).web == 0, "scaled: a ped at 64 m is out of range");
+    }
     {  // dead and riding peds are no candidates
         Scene s;
         s.peds = {MakePed(1, 0, 6), MakePed(2, 3, 9)};
