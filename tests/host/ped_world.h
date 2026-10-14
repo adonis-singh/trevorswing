@@ -162,6 +162,7 @@ struct PedWorld final : World {
         const auto it = ped.find(p);
         if (it == ped.end()) return {};
         const Mat4& m = it->second.m;
+        if (it->second.dead || it->second.doomed) return {};  // GtaWorld::carryable: a dead or dying ped is not carried
         return {Carryable::Kind::Ped, 0.3f, 0.9f, {m.r[3].x, m.r[3].y, m.r[3].z}};
     }
     void carryTake(int p) override { ++ped.at(p).carryTakes; }
@@ -251,6 +252,7 @@ struct Result {
     bool threw = false;
     std::string what;
     std::vector<std::pair<std::string, int>> states;  // each state and the frames spent in it, in order
+    std::vector<float> heroHeight;                    // the hero's origin above the floor after each frame (the ped origin less kPedOrigin)
     struct Line {
         int slot;  // the hand: 0 left, 1 right
         uint32_t entity, joint;
@@ -331,6 +333,7 @@ struct Script {
     int killAt = -1;              // the ped dies of something else at this frame (GTA's death)
     std::vector<int> rbTaps;      // frames at which RB goes down for four frames
     int stickFrom = -1;           // the move stick forward from this frame on
+    int jumpAt = -1;              // A down for four frames from this frame (the jump)
     float dt = kDt;               // the step
     AudioTrace* audio = nullptr;  // the sounds the host would post, per frame (audio_trace.h)
     // A gunman's ranged attack on the hero as GtaThreats::frame posts it (ped 7 as the attacker, 6 m ahead): registered at threatAt, listed on screen every frame to
@@ -360,6 +363,7 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
         for (const int at : sc.rbTaps)
             if (f >= at && f < at + 4) pad.buttons |= Pad::RB;
         if (sc.stickFrom >= 0 && f >= sc.stickFrom) pad.ly = 1.0f;
+        if (sc.jumpAt >= 0 && f >= sc.jumpAt && f < sc.jumpAt + 4) pad.buttons |= Pad::A;
         if (sc.dodgeAt >= 0 && f >= sc.dodgeAt && f < sc.dodgeAt + 4) pad.buttons |= Pad::B;
         if (sc.threatAt >= 0 && f >= sc.threatAt && f <= sc.threatHit) {
             ThreatInput in;
@@ -391,6 +395,7 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
             for (const WebBlanketSheet& sheet : *out.blankets)
                 if (sheet.cut == 1 && sheet.dissolve == 0.0f) r.shellFirst = r.shellFirst < 0 ? f : r.shellFirst, r.shellLast = f, r.shellGrow.back() = sheet.grow;
         observed = {out.pos, out.vel};
+        r.heroHeight.push_back(out.pos.y - kPedOrigin);
         {
             Result::AnimFrame af;
             af.fireStatus = fireAnimStatus(anim.hero());
