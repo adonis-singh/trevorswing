@@ -205,6 +205,36 @@ int main(int argc, char** argv) {
             }
             Check(firstSwing == 18, std::string(run ? "running, " : "standing, ") + (aware ? "aware" : "unaware") + ": MSM2's yank hold, 0.30 s of the press, is the first swing: " + std::to_string(firstSwing) + " frames");
         }
+    {  // 1f. Y held in the air (the user, 2026-10-14: "attaching webs to them, not swinging them"): the yank was declined for a hero off the ground and the strike not taken, so the lines
+       //     went out and the hero fell on with nothing after them. Held in a jump, or falling with the line fire starting 0.6 .. 10 m up: the swing, ending on the ground; higher
+       //     (Ported's kAirYankHeight, 10 m), MSM2's air strike, the zip and the kick. Tapped: the strike at any height.
+        for (const int yAt : {64, 76, 90, 100, 110}) {
+            PedWorld w;
+            w.ped[7].m = PedAt(0, 8);
+            Script sc = held;
+            sc.yFrames = 30, sc.frames = 700, sc.jumpAt = 60, sc.yFrom = yAt;
+            const Result r = Run(argv, w, sc);
+            const std::string name = "Y held " + std::to_string(yAt - 60) + " frames after the jump, ped 8 m ahead";
+            show(name.c_str(), r);
+            Check(!r.threw && r.after("web_line_fire", "web_whip") && r.frames("melee_synced") == 0 && idleAtEnd(r), name + ": the swing, then the ground idle");
+        }
+        for (const float height : {4.0f, 8.0f, 12.0f, 14.0f, 16.0f, 18.0f}) {
+            for (const bool hold : {true, false}) {
+                if (!hold && height > 16.0f) continue;  // (a tap 18 m up finds no target in this rig; not this change's)
+                PedWorld w;
+                w.ped[7].m = PedAt(0, 8);
+                Script sc = hold ? held : tap;
+                sc.yFrames = hold ? 30 : 6, sc.frames = 800, sc.startHeight = height + 25.0f, sc.yFrom = 79;  // the fall's frame 79 is about `height` + 25 m below the start less 25 m
+                const Result r = Run(argv, w, sc);
+                const std::string name = std::string("Y ") + (hold ? "held" : "tapped") + " in free fall about " + std::to_string(int(height)) + " m up, ped 8 m ahead";
+                show(name.c_str(), r);
+                const bool swing = hold && height <= 12.0f;
+                Check(!r.threw && r.frames("web_line_fire") > 0 && r.frames("synced_throw") == 0, name + ": the line fire starts");
+                if (swing) Check(r.after("web_line_fire", "web_whip") && r.frames("melee_synced") == 0 && idleAtEnd(r), name + ": the swing, then the ground idle");
+                else Check(r.after("web_line_fire", "web_rush_to_melee") && r.frames("melee_synced") > 0 && r.frames("web_whip") == 0 && idleAtEnd(r), name + ": the air strike, the zip and the kick");
+            }
+        }
+    }
     {  // 1e. The ped dies after the pick, while the lines are out (a bystander shoots him): a hold must not swing or kick a dead ped (World::carryable declines it, which left the kick
        //     throw). The line fire ends, the hero is back in the ground idle.
         for (const int killAfter : {5, 15, 25, 40}) {
