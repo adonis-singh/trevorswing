@@ -455,8 +455,6 @@ struct HostWebWhip::Impl {
         carry.step(in);
         g_webThrowLog.aimIterations = carry.aimIterations, g_webThrowLog.aimResidualDeg = carry.aimResidual * 57.29578f;
         faceTarget(false);
-        // OURS: the right arm, the hand that holds the web, points along the line to the thing (GTA's arm IK, docs/anim.md 7.2) whichever way the clip swings it.
-        if (g_webThrowLog.armIk) f->world->heroArmIk(carry.pos + Vec3{0.0f, what == Target::Person ? 0.3f : 0.0f, 0.0f});
         if (what == Target::Object) f->world->carryMove(ped, carry.pos, f->dt, carry.turn);
         else if (f->guests) f->guests->carryPlace(ped, carry.holdMatrix(f->hero), g().LayerDuration(0) > 0.0f ? g().LayerTime(0) / g().LayerDuration(0) : 0.0f);
     }

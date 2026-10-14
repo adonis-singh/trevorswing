@@ -536,9 +536,6 @@ public:
     virtual void carryMove(int /*entity*/, const Vec3& /*to*/, float /*dt*/, float /*turn*/) {}
     virtual void carryThrow(int /*entity*/, const Vec3& /*velocity*/) {}
     virtual void carryDrop(int /*entity*/) {}
-    // OURS (webwhip.cpp, the web throw): the hero's right arm is turned by GTA's two-bone arm IK onto the line from his shoulder through `at` (MSM2 space) while this is called
-    // every frame (a call blends in over 0.1 s, the arm is the clip's again 0.1 s after the last one: docs/anim.md 7.2). Worlds without a hero ped do nothing.
-    virtual void heroArmIk(const Vec3& /*at*/) {}
     // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.
     virtual void gather(Vec3 center, float radius, std::vector<Volume>& out) = 0;
     // Nearest hit of the segment a->b against map collision (GTA shape test, ped ignored) and vehicle boxes.
