@@ -340,6 +340,7 @@ struct HostWebWhip::Impl {
         if (carry.stage != WhipCarry::Stage::Line) return;
         wamAttached = true;
         tr.weaponFrame = tr.frames;
+        aim = {};
         carry.attach(what == Target::Person ? Vec3{pedPos.x, pedPos.y + kPedHold, pedPos.z} : pedPos);
         if (what == Target::Object) f->world->carryTake(ped);
         else if (f->guests) f->guests->carryBegin(ped, carryClass = tr.classes.empty() ? 0 : tr.classes.back());
@@ -348,7 +349,7 @@ struct HostWebWhip::Impl {
     void updateAim() {
         const Vec3 hero = row(f->hero, 3);
         const Mat4 cam = f->hooks->camera();
-        aim = what == Target::Object ? throwaim::point(*f->world, cam, hero, ped, throwaim::kVehicleSpeed, throwaim::kVehicleDrag) : throwaim::point(*f->world, cam, hero, ped);
+        aim = what == Target::Object ? throwaim::point(*f->world, cam, hero, ped, throwaim::kVehicleSpeed, throwaim::kVehicleDrag, aim.entity) : throwaim::point(*f->world, cam, hero, ped, throwaim::kPersonSpeed, throwaim::kPersonDrag, aim.entity);
         g_webThrowLog.aim = aim.at, g_webThrowLog.aimHit = aim.hit, g_webThrowLog.aimEntity = aim.entity;
         const Vec3 d{aim.at.x - hero.x, 0.0f, aim.at.z - hero.z};
         const float l = std::sqrt(d.x * d.x + d.z * d.z);

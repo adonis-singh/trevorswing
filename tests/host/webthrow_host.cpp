@@ -1370,6 +1370,14 @@ int main(int argc, char** argv) {
             d.extraPeds[2].visible = false;
             const throwaim::Point pe = throwaim::point(d, kCamera, hero, 0);
             Check(pe.entity == 0, "pick: a dead person, a ragdoll and one without a clear line are not aims");
+            FloorWorld v1;
+            v1.addPed(20, {0.0f, 0.0f, 25.0f});
+            v1.extraPeds[0].visible = false;
+            Check(throwaim::point(v1, kCamera, hero, 0).entity == 0 && throwaim::point(v1, kCamera, hero, 0, throwaim::kPersonSpeed, throwaim::kPersonDrag, 20).entity == 20,
+                  "pick: a person without a clear line is not picked, but stays picked once he was (GTA's line of sight flickers frame to frame live)");
+            FloorWorld v2;
+            v2.addVehicle(31, {0.0f, 0.7f, 30.0f}), v2.wallZ = 12.0f;
+            Check(throwaim::point(v2, kCamera, hero, 0, throwaim::kVehicleSpeed, throwaim::kVehicleDrag, 31).entity == 31, "pick: the same for a vehicle behind a wall at 12 m");
             FloorWorld e;
             e.addPed(20, {0.0f, 0.0f, 5.0f});
             e.addPed(21, {0.0f, 0.0f, 70.0f});
