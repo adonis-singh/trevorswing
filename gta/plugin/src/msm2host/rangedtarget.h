@@ -29,7 +29,7 @@ namespace msm2host {
 
 // [ours] How much farther than MSM2's own the web strike's pick reaches (the user, 2026-10-14, after a play session: "please increase the distance where I can web zip to
 // others with triangle or swing them, the range is too little"). It multiplies (1) the web strike's pick range read from the install's HeroRangedTargetUserConfig
-// (DefaultRangesXZ / Y: WebStrikeRange, 30 m) where HostRangedTarget loads it, and (2) the radius of the peds the host lists for the WAM and the pick, Ported's kWamPedRadius (16 m: the pick could not see a ped
+// (DefaultRangesXZ / Y: WebStrikeRange, 30 m) where HostRangedTarget loads it (the constructor's reachScale: Ported passes this), and (2) the radius of the peds the host lists for the WAM and the pick, Ported's kWamPedRadius (16 m: the pick could not see a ped
 // farther than that, whatever the config said). The reach then is the list's radius, 32 m; MSM2's ranges (60 m) stay above it.
 inline constexpr float kWebStrikeReachScale = 2.0f;
 
@@ -62,7 +62,8 @@ public:
         std::function<bool(uint32_t)> abilityLocked;  // HeroAbilityLock vf14 0x33cf2b0 (ids of enum 0x41032d7a); none locked without it
         std::function<double(uint32_t)> buttonHold;  // HeroButtonCache 0x1056340: seconds since a button (by name hash) was pressed, 0 when not held
     };
-    explicit HostRangedTarget(const msm2::assets::Archives& archives);
+    // reachScale ([ours], kWebStrikeReachScale for the plugin): the factor on the install's WebStrikeRange; 1 is MSM2's own.
+    explicit HostRangedTarget(const msm2::assets::Archives& archives, float reachScale = 1.0f);
     ~HostRangedTarget();
     // A new traversal: the processor and collider as the engine constructs them.
     void reset();

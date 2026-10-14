@@ -379,7 +379,7 @@ public:
         wam_ = std::make_unique<HostWam>(tuningDir + "wam_peter.twam", tuningDir + "hero_meleeconfig.bin", wamHero_,
                                           dynamic_cast<FinisherAnim&>(anim).finisherInstall());
         airCombat_ = std::make_unique<AirCombatHost>(dynamic_cast<FinisherAnim&>(anim).installArchives(), *wam_);
-        ranged_ = std::make_unique<HostRangedTarget>(dynamic_cast<FinisherAnim&>(anim).installArchives());
+        ranged_ = std::make_unique<HostRangedTarget>(dynamic_cast<FinisherAnim&>(anim).installArchives(), kWebStrikeReachScale);
         wam_->setRanged(ranged_.get());
         feel_ = std::make_unique<FinisherFeel>();
         feelEvents_ = std::make_unique<ClipTimeScaleEvents>(dynamic_cast<FinisherAnim&>(anim).installArchives());
