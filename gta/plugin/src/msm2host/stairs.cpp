@@ -113,8 +113,18 @@ float StairSmoother::frame(const Frame& f, World& world) {
     flush();
     debug_.up = up;
     debug_.down = down;
+    // GTA's stair slope under him (World::stairs): the mover rides it, so the lift only has to bring the body from the slope, which lies over the
+    // treads, down to their mean. A slope over the treads marks a staircase of any length (Legion Square's has three risers).
+    bool proxied = false;
+    {
+        const StairsScope onSlope(world);
+        RayHit h{};
+        const Vec3 a{f.feet.x, f.feet.y + kReachUp, f.feet.z}, b{a.x, f.feet.y - kReachDown, a.z};
+        proxied = world.ray(a, b, h) && std::fabs(h.pos.y - under) > kProxyGap;
+    }
+    debug_.proxied = proxied;
     // The smoothing comes in over kBlendIn once stairs are in the window and goes out over kBlendOut after kHold without them.
-    if (std::max(up, down) >= kMinRisers) {
+    if (std::max(up, down) >= kMinRisers || proxied) {
         sinceStairs_ = 0.0f;
         blend_ = std::min(1.0f, blend_ + dt / kBlendIn);
     } else {

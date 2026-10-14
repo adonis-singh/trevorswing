@@ -33,6 +33,8 @@ public:
     static constexpr int kMissed = 3;  // rays without a hit in a row that end the window
     // A staircase in the window: kMinRisers rises of one direction of at least kMinRiser each (adjacent rays closer than kFlat are level),
     // and for kHold seconds after the last frame that saw one (the window's end at a staircase's first and last tread).
+    // A stair slope (World::stairs) more than kProxyGap over the tread under him counts as a staircase at once.
+    static constexpr float kProxyGap = 0.004f;
     static constexpr int kMinRisers = 3;
     static constexpr float kMinRiser = 0.08f, kFlat = 0.02f, kHold = 0.3f;
     // The smoothing's weight comes in and goes out over these (s).
@@ -61,6 +63,7 @@ public:
     struct Debug {
         float mean = 0.0f, under = 0.0f, blend = 0.0f, weight = 0.0f;
         int up = 0, down = 0;
+        bool proxied = false;
     };
     const Debug& debug() const { return debug_; }
     void reset() { *this = StairSmoother{}; }

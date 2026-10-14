@@ -35,8 +35,9 @@ void check(bool ok, const char* what, double got) {
 class Ground final : public World {
 public:
     std::function<float(float, float)> height;
+    std::function<float(float, float)> slope;  // GTA's stair slope over the treads: only World::stairs queries see it
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override {
-        const float h = height(a.x, a.z);
+        const float h = stairs && slope ? std::max(height(a.x, a.z), slope(a.x, a.z)) : height(a.x, a.z);
         hit = {};
         if (h > a.y || h < b.y) return false;
         hit.pos = {a.x, h, a.z};
@@ -165,6 +166,37 @@ int main() {
         float most = 0.0f;
         for (size_t i = 1; i < air.lift.size(); ++i) most = std::max(most, std::fabs(air.lift[i] - air.lift[i - 1]));
         check(most < 0.05f, "off the ground: the lift ends without a jump", most);
+    }
+
+    // GTA's stair slope under him (World::stairs) marks a staircase whatever its length: two risers of 0.2 m, 0.4 m treads (Legion Square's has three), the mover
+    // on the slope (0.03 m over the noses): the lift brings the drawn height down to the treads' mean smoothly; without the slope two steps
+    // are the mover's own (lift 0, as before).
+    {
+        const auto treads = [](float, float z) { return z < 0.0f ? 0.0f : std::min(0.4f, 0.2f * (std::floor(z / 0.4f) + 1.0f)); };
+        const auto ramp = [](float, float z) { return z < -0.4f ? 0.0f : std::min(0.4f, 0.5f * (z + 0.4f) + 0.03f); };
+        for (bool withSlope : {true, false}) {
+            Ground world;
+            world.height = treads;
+            if (withSlope) world.slope = ramp;
+            StairSmoother smoother;
+            float z = -2.0f, most = 0.0f, lift = 0.0f, maxLiftSeen = 0.0f, prev = ramp(0, z), jump = 0.0f;
+            for (int i = 0; i < 220; ++i) {
+                z += 1.5f * kDt;
+                const float y = withSlope ? std::max(ramp(0, z), 0.0f) : treads(0, z);
+                lift = smoother.frame({kDt, {0, y, z}, true}, world);
+                maxLiftSeen = std::max(maxLiftSeen, std::fabs(lift));
+                if (i > 0) jump = std::max(jump, std::fabs(y + lift - prev));
+                prev = y + lift;
+                if (withSlope && z > 0.2f && z < 1.0f) most = std::max(most, std::fabs(y + lift - treads(0, z)));
+            }
+            if (withSlope) {
+                check(maxLiftSeen > 0.02f, "stair slope: two risers lift the body onto the treads", maxLiftSeen);
+                check(most <= 0.16f, "stair slope: within 0.16 m of the tread", most);
+                check(jump <= 1.5f * 0.5f * 1.5f * kDt + 0.002f, "stair slope: no step above the slope's own per frame", jump);
+            } else {
+                check(maxLiftSeen == 0.0f, "no stair slope: two steps are the mover's own", maxLiftSeen);
+            }
+        }
     }
 
     // Deterministic.
