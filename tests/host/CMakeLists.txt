@@ -20,6 +20,11 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_include_directories(stairs_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
   target_link_libraries(stairs_host PRIVATE tse_traversal)
   add_test(NAME stairs_host COMMAND stairs_host)
+  # The host's map queries on a staircase: the tread boxes, or GTA's stair slopes over them with World::stairs (the hero's mover).
+  add_executable(stairs_probe_host stairs_probe_host.cpp)
+  target_link_libraries(stairs_probe_host PRIVATE tse_traversal tsrec)
+  add_test(NAME stairs_probe_host COMMAND stairs_probe_host ${CMAKE_SOURCE_DIR}/data/engine/cache_host_world
+                                                            ${CMAKE_SOURCE_DIR}/data/gta/volumes/gta_swing_volumes_world.tsvol)
   # The bot host without a game: the wall stick and a thrown synced guest (enemy_host.cpp).
   add_executable(enemy_host enemy_host.cpp ${MSM2HOST}/enemy.cpp)
   target_include_directories(enemy_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
@@ -294,6 +299,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_test(NAME groundexit_host COMMAND groundexit_host ${CMAKE_CURRENT_BINARY_DIR}/groundexit/tuning/high_swings.tst
                                ${CMAKE_SOURCE_DIR}/data/anim/graph)
   set_tests_properties(groundexit_host PROPERTIES FIXTURES_REQUIRED groundexit)
+  # The hero on a staircase (tread boxes and GTA's stair slope over them) through the whole traversal, on the same fixture.
+  add_executable(stairs_climb_host stairs_climb_host.cpp)
+  target_link_libraries(stairs_climb_host PRIVATE tse_traversal tsrec)
+  add_test(NAME stairs_climb_host COMMAND stairs_climb_host ${CMAKE_CURRENT_BINARY_DIR}/groundexit/tuning/high_swings.tst
+                                 ${CMAKE_SOURCE_DIR}/data/anim/graph)
+  set_tests_properties(stairs_climb_host PROPERTIES FIXTURES_REQUIRED groundexit)
 endif()
 
 # GTA host web lines (gta/plugin/src/msm2host/webropes.cpp) on the host's HeroSwingConfig and
