@@ -1382,6 +1382,10 @@ int main(int argc, char** argv) {
             g.addPed(21, {0.4f, 0.0f, 40.0f});  // 0.5 degrees
             const throwaim::Point pg = throwaim::point(g, kCamera, hero, 0);
             Check(pg.entity == 21, "pick: of two the one nearer the ray is picked (0.5 degrees against 2.9)");
+            FloorWorld g2;
+            g2.addPed(21, {0.4f, 0.0f, 40.0f});
+            g2.addPed(20, {1.2f, 0.0f, 20.0f});
+            Check(throwaim::point(g2, kCamera, hero, 0).entity == 21, "pick: the same with the nearer one listed first");
             FloorWorld h;
             h.addPed(20, {0.0f, 0.0f, 25.0f}, {3.0f, 0.0f, 0.0f});
             const throwaim::Point ph = throwaim::point(h, kCamera, hero, 0);
@@ -1397,9 +1401,9 @@ int main(int argc, char** argv) {
             show("a vehicle 30 m ahead", pk);
             Check(pk.entity == 31 && std::fabs(pk.at.y - 0.7f) < 0.01f && std::fabs(pk.at.z - 30.0f) < 0.01f, "pick: a vehicle in the centre at 30 m is the aim point, at its box's centre");
             FloorWorld m;
-            m.addVehicle(31, {0.0f, 0.7f, 30.0f}), m.wallZ = 20.0f;
+            m.addVehicle(31, {0.0f, 0.7f, 30.0f}), m.wallZ = 12.0f;
             const throwaim::Point pm = throwaim::point(m, kCamera, hero, 0);
-            Check(pm.entity == 0 && pm.hit, "pick: a vehicle behind a wall has no clear line: not an aim");
+            Check(pm.entity == 0 && !pm.hit, "pick: a vehicle behind a wall at 12 m (a hit under the ray's minimum) has no clear line: not an aim, the default point");
             FloorWorld n;
             n.addVehicle(31, {0.0f, 0.7f, 30.0f}, {0.0f, 0.0f, 10.0f});
             const throwaim::Point pn = throwaim::point(n, kCamera, hero, 0, throwaim::kVehicleSpeed, throwaim::kVehicleDrag);
