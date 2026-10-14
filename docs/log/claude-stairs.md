@@ -335,3 +335,13 @@ data/scratch/claude-stairs2/out/sbs_ls_down_jog.mp4, sbs_ls_up_jog.mp4, sbs_s285
 - Mission Row's front steps: the hero is stopped by something at y -965.95 at x 428.5 offline; not recorded live. The 'long' staircase (325,-620) was not recorded.
 - No leg IK; the legs are the flat-ground clips. The wiring (the mover's StairsScope in Ported) has no offline test that fails without it; the live numbers (first build against tread) are its check.
 - One boot ran the whole battery within the lock's ten minutes only because the second battery was started on its own boot; data/scratch/claude-stairs2/live1 holds the first build's recordings.
+
+## Lead review of round two (claude, 2026-10-14)
+
+- Stacked on main 3b1c6ddfc with the lead's armed-ped commit (13 commits, no conflict); the tree and the plugin build; [run] stairs_host, stairs_probe_host,
+  stairs_climb_host, ground_host, groundexit_host, handback_host, combat_camera_host, dodge_host, webstrike_host, webthrow_host pass.
+- The finding stands on its own: GTA lays an invisible ramp (MapStairs) over its tread boxes and walks its peds on it; the host's probe skipped that type, so
+  the ported mover climbed every box. The mover now probes it inside StairsScope (ours, the host's world query; the mover's code is MSM2's).
+- Not run live by the lead; the worker's live numbers in one boot with `stairs_slope 0 / 1` stand (Legion up walk 18 -> 6 standing frames, jog 6 -> 0, 285 up
+  walk 19 -> 0). The lead looked at sbs_ls_up_jog.mp4 at 15 frames a second: the two halves are not in step and a few centimetres cannot be seen at that size,
+  so it is no check; the user's session is. Open: the run down 285 and the sprint (unchanged), the camera at a top landing, the legs (flat clips, no IK).
