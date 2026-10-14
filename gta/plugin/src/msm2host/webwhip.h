@@ -104,7 +104,6 @@ struct WebThrowLog {
     float pitchDeg = 0.0f, aimResidualDeg = 0.0f;
     int aimIterations = 0;
     bool person = false;
-    int armIk = 1;  // HARNESS: the arm IK on the line (ctl web_arm_ik)
 };
 extern WebThrowLog g_webThrowLog;
 

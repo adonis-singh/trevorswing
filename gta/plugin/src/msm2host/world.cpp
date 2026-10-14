@@ -868,19 +868,6 @@ void GtaWorld::carryThrow(int entity, const Vec3& velocity) {
     if (cross_) cross_->carryThrow(entity, toGta(velocity));
 }
 
-// OURS: native arm IK (part 4: the right arm) toward a point 25 m out along shoulder -> `at`: as docs/anim.md 7.2 found, a far target makes the arm point along the line.
-void GtaWorld::heroArmIk(const Vec3& at) {
-    constexpr int kIkRightArm = 4, kSkelRUpperArm = 40269, kBlendMs = 100;
-    constexpr float kFar = 25.0f;
-    const Ped player = PLAYER::PLAYER_PED_ID();
-    const Vec3 shoulder = toMsm2(g(PED::GET_PED_BONE_COORDS(player, kSkelRUpperArm, 0.0f, 0.0f, 0.0f)));
-    const Vec3 d = at - shoulder;
-    const float l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-    if (!(l > 0.2f)) return;
-    const GVec t = toGta(shoulder + d * (kFar / l));
-    PED::SET_IK_TARGET(player, kIkRightArm, 0, 0, t.x, t.y, t.z, 0, kBlendMs, kBlendMs);
-}
-
 void GtaWorld::carryDrop(int entity) {
     if (cross_) cross_->carryDrop(entity);
 }
