@@ -117,3 +117,17 @@ two things:
 - The hands: the lead's target ("forearm along the web") was wrong: MSM2's whip clip holds the arm overhead with the web end circling below (the clip's own
   forearm is 90 degrees off its own web end). Fixed is only round one's turn with the circle. Open by eye: the throw's last quarter second (the hand whips on
   his left, the thing comes forward on his right). Asked the user whether the throw looks right now or what looks unbaked; nothing running until he says.
+
+## Verbatim (the user, 2026-10-14, third play session)
+Dude I am in the menu. I am pressing circle and it is not exiting and instead in the background I see trevor dodging.
+
+Same with joysticks/wasd, even using keyboard doesn't fix it
+
+## Triage (lead)
+- P9 GTA's pause menu: [run, read-only on his game] IS_PAUSE_MENU_ACTIVE 1, the plugin's own menu closed, the host active (idle). Cause [read]: Host::tick ran on
+  under GTA's pause menu: it read the pad (Circle = the dodge) and disabled GTA's player controls every frame, so the menu took neither the pad nor the keys.
+  Fix 518bd70fd: while the pause menu is open the host does nothing (no pad, no disabled controls); after it closes the pad stays released for the host until
+  every button is up. Reproduced and checked headless [run]: on main 5a2fa30a4, the menu opened by the pad's Start: the pad's B made the hero roll and neither
+  BackSpace nor Escape closed the menu (his case); on the fix: B under the menu leaves the hero as he was, BackSpace closes the menu, the hero is idle after.
+  Not checked: closing with the real controller's Circle (the harness's pad cannot reach GTA's menu: it is injected by the host, which now stands still).
+  His game had ended (cleanly, nothing left, the lock released) by the time the fix was ready.
