@@ -110,3 +110,10 @@ two things:
   point (the lead's own run 0.53), the car 0.2 m (the worker's open-ground runs; the lead's car run hit a wall). No verdict yet.
 - The hands: half done (the spin: forearm to web 91 -> 39 .. 49 degrees for a person); the throw's last half second not fixed (59 mean). Round three, worker
   claude-webthrow3, with a ped or vehicle in the middle of the picture as an aim.
+
+## State of P7 after round three (lead, 2026-10-14 03:4x; main 75d283ed1)
+- Where it goes: a ped or vehicle near the screen's centre is the aim now, else the centre ray's hit, else 30 m ahead (throwaim.h, ours). Clips 17 v2 / 18 v2
+  (a person and a car thrown at a man 25 m away). Live by the lead: the car 0.81 m from his chest and he dies; the person 0.43 m, lands 0.5 m from him.
+- The hands: the lead's target ("forearm along the web") was wrong: MSM2's whip clip holds the arm overhead with the web end circling below (the clip's own
+  forearm is 90 degrees off its own web end). Fixed is only round one's turn with the circle. Open by eye: the throw's last quarter second (the hand whips on
+  his left, the thing comes forward on his right). Asked the user whether the throw looks right now or what looks unbaked; nothing running until he says.
