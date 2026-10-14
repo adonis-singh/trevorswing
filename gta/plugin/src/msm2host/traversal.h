@@ -465,6 +465,9 @@ struct HeroHit {
 class World {
 public:
     virtual ~World() = default;
+    // [ours] The map queries also meet the stair slopes (GTA's collision proxy over a staircase's treads, which its peds walk up; the
+    // shape tests do not see them). Set (StairsScope) while the hero's mover and the stairs smoothing query.
+    bool stairs = false;
     // The peds within radius of center (MSM2 space), nearest first. A world without peds has none.
     virtual void peds(Vec3, float, std::vector<WorldPed>& out) { out.clear(); }
     // The peds on foot within radius of center (MSM2 space), no line of sight test. A world without peds has none.
@@ -592,6 +595,18 @@ private:
         if (maxHits > 1) throw std::logic_error("this World answers the nearest hit only");
         out.clear();
     }
+};
+
+// World::stairs on for a scope.
+struct StairsScope {
+    explicit StairsScope(World& w) : w_(w), was_(w.stairs) { w.stairs = true; }
+    ~StairsScope() { w_.stairs = was_; }
+    StairsScope(const StairsScope&) = delete;
+    StairsScope& operator=(const StairsScope&) = delete;
+
+private:
+    World& w_;
+    bool was_;
 };
 
 // Perch targeting's lock for the log (PerchTargeting +0xf9c Lock, +0xf9d LockReady, +0xfb9 Found, +0xdc8 Count).
