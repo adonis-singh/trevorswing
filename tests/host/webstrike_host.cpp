@@ -188,22 +188,24 @@ int main(int argc, char** argv) {
     //     (mode 1, counted from the press) and short of the host's own count (from the state's entry, four frames later), and the yank was declined with the strike no longer
     //     taken. From 18 frames the swing, below it the strike, with the ped standing and the hero running, aware and unaware.
     for (const bool run : {false, true})
-        for (const bool aware : {true, false}) {
+        for (const int kind : {0, 1, 2}) {  // 0 aware, 1 unaware, 2 armed (aware): the armed ped's yank is MSM2's Web Whip of his weapon
+            const bool aware = kind != 1, armed = kind == 2;
             int firstSwing = -1;
             for (int yf = 4; yf <= 40; ++yf) {
                 PedWorld w;
                 w.ped[7].m = PedAt(0, 8);
                 w.ped[7].aware = aware;
+                if (armed) w.ped[7].weapon = 0x1b06d571;  // WEAPON_PISTOL
                 Script sc = held;
                 sc.yFrames = yf, sc.frames = 600, sc.stickFrom = run ? 50 : -1;
                 const Result r = Run(argv, w, sc);
                 const bool swing = r.frames("web_whip") > 0, strike = r.frames("melee_synced") > 0;
-                const std::string name = std::string("Y held ") + std::to_string(yf) + " frames, " + (run ? "hero running" : "hero standing") + ", " + (aware ? "aware" : "unaware") + " ped 8 m ahead";
+                const std::string name = std::string("Y held ") + std::to_string(yf) + " frames, " + (run ? "hero running" : "hero standing") + ", " + (armed ? "armed" : aware ? "aware" : "unaware") + " ped 8 m ahead";
                 if (swing && firstSwing < 0) firstSwing = yf;
                 Check(!r.threw && r.frames("web_line_fire") > 0 && (swing != strike) && r.frames("synced_throw") == 0, name + ": the line fire ends in a swing or a strike, not nothing: " + r.sequence());
                 Check((yf >= 18) == swing, name + (swing ? ": a swing" : ": a strike"));
             }
-            Check(firstSwing == 18, std::string(run ? "running, " : "standing, ") + (aware ? "aware" : "unaware") + ": MSM2's yank hold, 0.30 s of the press, is the first swing: " + std::to_string(firstSwing) + " frames");
+            Check(firstSwing == 18, std::string(run ? "running, " : "standing, ") + (armed ? "armed" : aware ? "aware" : "unaware") + ": MSM2's yank hold, 0.30 s of the press, is the first swing: " + std::to_string(firstSwing) + " frames");
         }
     {  // 1f. Y held in the air (the user, 2026-10-14: "attaching webs to them, not swinging them"): the yank was declined for a hero off the ground and the strike not taken, so the lines
        //     went out and the hero fell on with nothing after them. Held in a jump, or falling with the line fire starting 0.6 .. 10 m up: the swing, ending on the ground; higher
