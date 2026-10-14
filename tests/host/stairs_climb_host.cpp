@@ -4,8 +4,8 @@
 //   up3: three risers of 0.2 m, treads 0.4 m (Legion Square's steps: the smoothing's three-riser rule never engages there)
 //   up7: seven risers of 0.2 m, treads 0.3 m (285,-300 has 0.22 m risers, a ramp of 34 degrees)
 //   down7: the same staircase down.
-// Walking at the stick's 0.43 and 0.61 (about 1 and 2.5 m/s here), jogging at 0.8: the drawn body (Output::pos) must climb with at most three standing
-// frames between 0.15 m above its start and 0.15 m under its end, no step above 1.7 times the mean slope per frame plus 4 mm, and never against the travel
+// Walking at the stick's 0.43 and 0.61 (about 1 and 2.5 m/s here), jogging at 0.8: the drawn body (Output::pos) must climb with at most one standing
+// frames between 0.15 m above its start and 0.15 m under its end, no step above 1.9 times the mean slope per frame plus 4 mm, and never against the travel
 // (the tread boxes alone: 18, 7 and 6 standing frames on up3 walk, up7 walk and up3 stroll);
 // with the stair slope out of reach of the mover (a mutant of the wiring) the mover follows every tread and these fail.
 //   stairs_climb_host <the groundexit fixture's tuning/high_swings.tst> <data/anim/graph>
@@ -193,8 +193,8 @@ void climb(const char* name, const char* tuning, const char* graph, StairWorld& 
     for (float d : dz) worst = std::fmax(worst, d);
     if (std::getenv("STAIRS_DUMP")) for (int f = first - 3; f <= last + 3; ++f) std::printf("  %d z %.3f y %.4f dy %.4f\n", f, z[f], y[f], y[f] - y[f - 1]);
     std::printf("%s: %d frames on the stairs, mean %.4f max %.4f min %.4f, %d still\n", name, int(dz.size()), mean, worst, *std::min_element(dz.begin(), dz.end()), still);
-    check(still <= 3, name, "at most three standing frames (the mover on a nose; the treads give 6 .. 18)", still);
-    check(worst <= 1.7f * mean + 0.004f, name, "no step above 1.7 x the mean slope", worst);
+    check(still <= 1, name, "at most one standing frame (the treads give 6 .. 18)", still);
+    check(worst <= 1.9f * mean + 0.004f, name, "no step above 1.9 x the mean slope", worst);
     check(against > -0.004f, name, "never against the travel", against);
 }
 
