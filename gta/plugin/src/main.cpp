@@ -550,7 +550,7 @@ void traceStairs() {
         const V3 b = v3(PED::GET_PED_BONE_COORDS(p, bone, 0.0f, 0.0f, 0.0f));
         fprintf(g_stairsTrace, ",%.4f,%.4f,%.4f", b.x, b.y, b.z);
     }
-    const V3 c = v3(CAM::GET_GAMEPLAY_CAM_COORD());
+    const V3 c = v3(CAMERA::GET_GAMEPLAY_CAM_COORD());
     fprintf(g_stairsTrace, ",%.4f,%.4f,%.4f,%s\n", c.x, c.y, c.z, g_host.stairsRow().c_str());
     if (--g_stairsLeft == 0) {
         fclose(g_stairsTrace);
