@@ -638,6 +638,8 @@ public:
     virtual std::string hitNote() = 0;
     // combat.csv's fin_cam column: the finisher's anim camera clip as "name/clip time/lens deg/pick", "-" without one (the pick: "own" MSM2's best facing, "forced" g_forcedCameraClip).
     virtual std::string finisherCameraRow() const { return "-"; }
+    // The stairs smoothing's last frame (stairs.h), for main.cpp's stairs_trace: "lift/mover y/mean/under/up/down/blend/weight/move".
+    virtual std::string stairsRow() const { return "-"; }
     // GTA's attacks on the ped since the last step (threat_host.h): posted to the hero's HeroDodgeManager queue at the
     // next step's component batches.
     virtual void threat(const ThreatInput& in) = 0;

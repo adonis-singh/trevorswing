@@ -536,6 +536,28 @@ void traceBones(const char* when) {
     }
 }
 
+// stairs_trace: the ped's origin, both feet and toes (world), the camera, and the stairs smoothing's last frame (Traversal::stairsRow) at the end of each script tick.
+FILE* g_stairsTrace = nullptr;
+int g_stairsLeft = 0;
+
+void traceStairs() {
+    if (!g_stairsTrace) return;
+    Ped p = player();
+    const V3 o = v3(ENTITY::GET_ENTITY_COORDS(p, true));
+    constexpr int kBones[4] = {0x3779, 0xCC4D, 0x83C, 0x512D};  // SKEL_L_Foot, SKEL_R_Foot, SKEL_L_Toe0, SKEL_R_Toe0
+    fprintf(g_stairsTrace, "%d,%lld,%.4f,%.4f,%.4f", MISC::GET_FRAME_COUNT(), qpcMicros(), o.x, o.y, o.z);
+    for (int bone : kBones) {
+        const V3 b = v3(PED::GET_PED_BONE_COORDS(p, bone, 0.0f, 0.0f, 0.0f));
+        fprintf(g_stairsTrace, ",%.4f,%.4f,%.4f", b.x, b.y, b.z);
+    }
+    const V3 c = v3(CAM::GET_GAMEPLAY_CAM_COORD());
+    fprintf(g_stairsTrace, ",%.4f,%.4f,%.4f,%s\n", c.x, c.y, c.z, g_host.stairsRow().c_str());
+    if (--g_stairsLeft == 0) {
+        fclose(g_stairsTrace);
+        g_stairsTrace = nullptr;
+    }
+}
+
 void addLine(V3 a, V3 b, int r, int g, int bl) {
     constexpr size_t kMaxDebugLines = 2000;  // harness lines only (ctl); a frame never submits more (docs/log/claude-robust.md)
     if (g_lines.size() >= kMaxDebugLines) return;
@@ -910,6 +932,15 @@ void handle(long id, const std::vector<std::string>& a) {
         if (!g_trace) throw std::runtime_error("cannot open " + path);
         fprintf(g_trace, "frame,when,qpc_us,r0x,r0y,r0z,r1x,r1y,r1z\n");
         g_traceLeft = n(a, 1);
+        reply(id, "ok", path);
+    } else if (c == "stairs_trace") {
+        // stairs_trace FRAMES NAME: <NAME>_stairs.csv, traceStairs for the next FRAMES script ticks
+        if (g_stairsTrace) fclose(g_stairsTrace);
+        std::string path = g_dir + "\\" + a.at(2) + "_stairs.csv";
+        g_stairsTrace = fopen(path.c_str(), "wb");
+        if (!g_stairsTrace) throw std::runtime_error("cannot open " + path);
+        fprintf(g_stairsTrace, "frame,qpc_us,px,py,pz,lfx,lfy,lfz,rfx,rfy,rfz,ltx,lty,ltz,rtx,rty,rtz,cx,cy,cz,lift,mover_y,mean,under,up,down,blend,weight,move\n");
+        g_stairsLeft = n(a, 1);
         reply(id, "ok", path);
     } else if (c == "ik") {
         // ik index x y z | ik 0
@@ -1883,6 +1914,7 @@ void tickBody() {
     camOrbitTick();
     logTick();
     traceBones("end");
+    traceStairs();
 }
 
 // Runs fn below a __builtin_setjmp: true when a hardware fault or an abort() in this DLL's code left it (g_faultWhat), false when it returned. Exceptions pass through.

@@ -6669,6 +6669,13 @@ private:
         std::snprintf(b, sizeof b, "/%.3f/%.1f/", animCam_.clipTime(), animCam_.fov() * 57.29578f);
         return animCamName_ + b + animCamHow_;
     }
+    std::string stairsRow() const override {
+        const StairSmoother::Debug& d = stairs_.debug();
+        char b[160];
+        std::snprintf(b, sizeof b, "%.4f/%.4f/%.4f/%.4f/%d/%d/%.3f/%.2f/%d", stairs_.lift(), pos_.y, d.mean, d.under, d.up, d.down, d.blend, d.weight,
+                      static_cast<int>(move_));
+        return b;
+    }
     void threat(const ThreatInput& in) override { threats_->input(in); }
 
     // GTA's hits since the last step (Traversal::hit), each through HeroHealth vf11 0xee4c00's knockback rule and vf12
