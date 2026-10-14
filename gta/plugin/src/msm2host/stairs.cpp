@@ -14,6 +14,7 @@ float StairSmoother::decay(float dt) {
 
 float StairSmoother::frame(const Frame& f, World& world) {
     const float dt = std::fmax(f.dt, 1e-4f);
+    debug_ = {};
     const Vec3 move{f.feet.x - prev_.x, 0.0f, f.feet.z - prev_.z};
     const float prevY = prev_.y;
     const bool had = havePrev_;
@@ -31,6 +32,7 @@ float StairSmoother::frame(const Frame& f, World& world) {
         haveDir_ = true;
     }
     const float weight = haveDir_ ? std::clamp((speed - kStill) / (kMoving - kStill), 0.0f, 1.0f) : 0.0f;
+    debug_.weight = weight;
     if (weight <= 0.0f) {
         // Standing still: the mover finishes its own ease onto the tread (the drawn height rides along with it), then the lift settles
         // slowly; decaying at once would add a step to the mover's (a stop on stairs: 0.043 m a frame live, twice the mover's).
@@ -53,6 +55,7 @@ float StairSmoother::frame(const Frame& f, World& world) {
     }
     if (ray[kSide] != Walkable) return decay(dt);
     const float under = heights[kSide];
+    debug_.under = under;
     // From the ray under him outward each way: kMissed misses in a row (a void, or a drop below the reach; a single miss is a ray down
     // a crack) end the window, so does a surface more than a riser above or below the last one counted, or more than kMaxStep from
     // his own; a steep face (a stair's riser seen edge on) is skipped.
@@ -82,6 +85,7 @@ float StairSmoother::frame(const Frame& f, World& world) {
         total += w;
     }
     const float mean = sum / total;
+    debug_.mean = mean;
     // Stairs: at least three risers of one direction in the window (a curb, a ramp, a bump or flat ground is the mover's own).
     int up = 0, down = 0, sign = 0;
     float rise = 0.0f, before = under;
@@ -105,6 +109,8 @@ float StairSmoother::frame(const Frame& f, World& world) {
         if (now) rise += d;
     }
     flush();
+    debug_.up = up;
+    debug_.down = down;
     // The smoothing comes in over kBlendIn once stairs are in the window and goes out over kBlendOut after kHold without them.
     if (std::max(up, down) >= kMinRisers) {
         sinceStairs_ = 0.0f;
@@ -113,6 +119,7 @@ float StairSmoother::frame(const Frame& f, World& world) {
         sinceStairs_ += dt;
         if (sinceStairs_ > kHold) blend_ = std::max(0.0f, blend_ - dt / kBlendOut);
     }
+    debug_.blend = blend_;
     if (blend_ <= 0.0f) return decay(dt);
     const float eased = blend_ * blend_ * (3.0f - 2.0f * blend_);
     // Where he is drawn now, moved toward the mean (below full weight, toward the mover's own height).

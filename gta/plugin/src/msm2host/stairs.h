@@ -56,12 +56,20 @@ public:
     // The lift of this frame (m along up).
     float frame(const Frame& f, World& world);
     float lift() const { return lift_; }
+    // The last frame's inputs to the lift, for the harness's stairs_trace (main.cpp): the window's mean height, the height under him, the
+    // rises counted up and down, the blend, and the weight of his speed.
+    struct Debug {
+        float mean = 0.0f, under = 0.0f, blend = 0.0f, weight = 0.0f;
+        int up = 0, down = 0;
+    };
+    const Debug& debug() const { return debug_; }
     void reset() { *this = StairSmoother{}; }
 
 private:
     float decay(float dt);
 
     float lift_ = 0.0f;
+    Debug debug_;
     Vec3 prev_{};
     bool havePrev_ = false;
     Vec3 dir_{};
