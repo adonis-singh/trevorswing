@@ -557,6 +557,8 @@ void Host::tick() {
     // GTA's pause menu (Start / Options, the map) stops the game and reads the pad itself: the host stands still with it and leaves GTA's controls alone
     // (the user, 2026-10-14: "I am pressing circle and it is not exiting and instead in the background I see trevor dodging", and the sticks and keys the same).
     // After it closes the pad stays released for the host until every button of the closing press is up, as after the plugin's own menu.
+    // (A harness pad goes on reaching GTA under the menu, as a real one does: its injection comes first.)
+    applyInjection();
     if (HUD::IS_PAUSE_MENU_ACTIVE()) {
         pauseSettle_ = true;
         return;
@@ -565,7 +567,6 @@ void Host::tick() {
     if (!active_) audio_->idle(), last_.audioPosts.clear();
     last_.cameraWritten = false;
     websDrawn_ = false;
-    applyInjection();
     cross_.frame();
     Ped p = player();
     // GTA resets the pool at a respawn and a character switch: set again, full, while the mod has Trevor.
@@ -624,8 +625,6 @@ void Host::tick() {
     }
     // GTA's pause menu (Options/Start): MSM2 mode keeps player control off, and GTA does not open its pause menu
     // without it, so the host opens it on the press.
-    if (active_ && (pressed & Pad::Start) && !HUD::IS_PAUSE_MENU_ACTIVE())
-        HUD::ACTIVATE_FRONTEND_MENU(MISC::GET_HASH_KEY("FE_MENU_VERSION_SP_PAUSE"), false, -1);
     cameraIdle_ = cameraIdleAfter(cameraIdle_, pad, frameTime);
     last_.pad = pad;
     last_.dt = dt;
@@ -725,6 +724,11 @@ void Host::tick() {
     if ((intent_ == Intent::Phone || intent_ == Intent::Enter) && last_.out.anim.move != Move::Ground) intent_ = Intent::None;
 
     PAD::DISABLE_ALL_CONTROL_ACTIONS(0);
+    // GTA's pause (Options / Start, Esc / P) stays GTA's: it opens and closes its menu itself. The host opened the menu on the Start press instead, and with
+    // the menu up GTA saw the same press still held and closed it again the next frame (the user, 2026-10-14: "the moment I press the option button it goes
+    // to menu for ONE frame and immideately goes back to the game"). INPUT_FRONTEND_PAUSE 199, INPUT_FRONTEND_PAUSE_ALTERNATE 200.
+    PAD::ENABLE_CONTROL_ACTION(0, 199, true);
+    PAD::ENABLE_CONTROL_ACTION(0, 200, true);
     // GTA's weapon wheel's controls while LB holds it open (above).
     if (wheelOpen_)
         for (int a : kWheelInputs) PAD::ENABLE_CONTROL_ACTION(0, a, true);
