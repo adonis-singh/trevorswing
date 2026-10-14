@@ -336,6 +336,9 @@ int main(int argc, char** argv) {
                       ",native_suit_parts,native_cloth_parts,native_cloth_tasks,cloth_controls_available"
                       ",cloth_gravity_command,cloth_gravity_joint_space,cloth_gravity_joint,cloth_gravity_x,cloth_gravity_y,cloth_gravity_z");
     std::fputc('\n', csv);
+    FILE* stairsCsv = std::fopen((outDir + "/stairs.csv").c_str(), "w");
+    if (!stairsCsv) fatal("cannot write stairs.csv in " + outDir);
+    std::fprintf(stairsCsv, "frame,lift,mover_y,mean,under,up,down,blend,weight,move\n");
     FILE* nativeCsv = std::fopen((outDir + "/native_pose.csv").c_str(), "w");
     FILE* graphCsv = std::fopen((outDir + "/graph.csv").c_str(), "w");
     FILE* partCsv = std::fopen((outDir + "/native_parts.csv").c_str(), "w");
@@ -414,6 +417,11 @@ int main(int argc, char** argv) {
                          gravity->source.x, gravity->source.y, gravity->source.z);
         else std::fprintf(csv, ",0,0,0,0,0,0");
         std::fputc('\n', csv);
+        {
+            std::string row = game.stairsRow();
+            std::replace(row.begin(), row.end(), '/', ',');
+            std::fprintf(stairsCsv, "%zu,%s\n", f, row.c_str());
+        }
         nativePoseRows(nativeCsv, f, "current", character.current);
         nativePoseRows(nativeCsv, f, "previous", character.previous);
         if (character.suit)

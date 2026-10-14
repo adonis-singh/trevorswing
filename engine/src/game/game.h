@@ -100,6 +100,7 @@ public:
     Vec3 cameraUp() const;  // actual camera row 1, including the ported roll/pitch effects
     float fov() const;
     const Conditions& conditions() const;  // the clock and weather as the ported ambient left them
+    std::string stairsRow() const;  // Traversal::stairsRow, the last step's (frames' stairs.csv)
     uint32_t graphClass() const;  // the hero graph's layer 0 instance class hash, 0 for none
     const msm2::animgraph::Graph& graph() const;
     struct Playback {
