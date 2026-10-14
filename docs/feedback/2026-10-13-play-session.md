@@ -103,3 +103,10 @@ two things:
   (FreeLibrary) still runs them. After the fix [run, the same steps]: no process of the game left 5 s after Enter, watched 30 s; the hot reload before it
   worked (active=1 after it). The harness never showed this because it ends the game by killing gamescope and the Wine server.
   The first play session's stale lock ("held by play" with no game) was probably the same hang ended by hand; not shown.
+
+## State of P7 (the web throw), lead, 2026-10-14 02:5x; main 476f2e457
+- Where it goes: fixed and delivered (clips 17, 18): the cause was not the direction (0.2 degrees off the camera's heading) but the place it leaves from, 2.2 m
+  (person) / 4.6 m (car) beside the screen centre's line; it now aims at what the screen's centre is on (throwaim.h, ours). Live: the person 0.5 m from the aim
+  point (the lead's own run 0.53), the car 0.2 m (the worker's open-ground runs; the lead's car run hit a wall). No verdict yet.
+- The hands: half done (the spin: forearm to web 91 -> 39 .. 49 degrees for a person); the throw's last half second not fixed (59 mean). Round three, worker
+  claude-webthrow3, with a ped or vehicle in the middle of the picture as an aim.
