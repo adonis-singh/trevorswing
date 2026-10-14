@@ -233,7 +233,7 @@ throw: the thing on the web end gives the clip's own 90 / 129 (round two's follo
 sheets the right arm reaches out toward the line with a bent elbow), but: GET_PED_BONE_COORDS does not include the IK (idle: the hand bone moved 0.002 m with the target 25 m away while the screenshot shows the arm moved), so
 the live forearm numbers and the web's near end (made from the hand bone + locator, host.cpp handLocators) stay on the CLIP's hand: in the sheets of the throw the web starts overhead at the animated hand while the IK'd fist is
 out to the side, the web detached from the hand. Both hands hold a web in the throw (two lines), so an IK on one arm is half of it. Measured with it on: identical numbers to off (ped 27.9 / 45.1 spin, 67.3 / 116 throw;
-car 26.1 / 46.3, 56.3 / 98.5), as expected since the bones are blind to it. Removed (commits ef... "the arm IK removed"). Making it work would need the IK'd hand's place for the rope's near end (not readable)
+car 26.1 / 46.3, 56.3 / 98.5), as expected since the bones are blind to it. Removed (commit "the arm IK removed"). Making it work would need the IK'd hand's place for the rope's near end (not readable)
 and both arms; not attempted.
 (d) Nothing was changed for the arm. Live baseline of this round (main, plaza, camera 320, [run, throw_check.py], forearm-to-line mean / max deg):
 | | spin | throw (last 37 rows) | facing step max deg/row | miss |
