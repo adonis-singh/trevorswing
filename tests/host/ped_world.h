@@ -86,10 +86,13 @@ struct PedWorld final : World {
         void stop(float) override {}
         bool load(const char*) override { return true; }
     };
-    void peds(Vec3, float, std::vector<WorldPed>& out) override {
+    void peds(Vec3 center, float radius, std::vector<WorldPed>& out) override {
         out.clear();
         for (const auto& [id, p] : ped) {
             if (!p.listed) continue;
+            // As GtaWorld::peds: only the peds within `radius` of the hero (the plugin lists 16 m x kWebStrikeReachScale for the WAM and the pick).
+            const float dx = p.m.r[3].x - center.x, dy = p.m.r[3].y - center.y, dz = p.m.r[3].z - center.z;
+            if (std::sqrt(dx * dx + dy * dy + dz * dz) > radius) continue;
             WorldPed w;
             w.entity = id;
             w.m = p.m;

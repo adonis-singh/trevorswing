@@ -27,6 +27,12 @@
 
 namespace msm2host {
 
+// [ours] How much farther than MSM2's own the web strike's pick reaches (the user, 2026-10-14, after a play session: "please increase the distance where I can web zip to
+// others with triangle or swing them, the range is too little"). It multiplies (1) the web strike's pick range read from the install's HeroRangedTargetUserConfig
+// (DefaultRangesXZ / Y: WebStrikeRange, 30 m) where HostRangedTarget loads it, and (2) the radius of the peds the host lists for the WAM and the pick, Ported's kWamPedRadius (16 m: the pick could not see a ped
+// farther than that, whatever the config said). The reach then is the list's radius, 32 m; MSM2's ranges (60 m) stay above it.
+inline constexpr float kWebStrikeReachScale = 2.0f;
+
 class HostRangedTarget final : public WamRanged {
 public:
     // A ped the pipeline may pick: its WAM handle (HostWam::pedHandle), the matrix of its WorldPed, its state.

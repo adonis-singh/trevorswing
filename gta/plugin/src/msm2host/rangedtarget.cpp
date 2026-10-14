@@ -81,9 +81,22 @@ struct HostRangedTarget::Impl final : rt::Engine {
         const msm2::assets::ConfigNode* radius = size ? size->find("BodyRadius") : nullptr;
         if (!radius) throw std::runtime_error("ranged target: HeroMoverConfig without DefaultBodySize.BodyRadius");
         put<float>(moverConfig, 0x70, radius->f32());
+        scaleReach(selection.bytes.data());
         userConfig.assign(0xd0 + selection.bytes.size(), 0);
         std::memcpy(userConfig.data() + 0xd0, selection.bytes.data(), selection.bytes.size());
         reset();
+    }
+
+    // [ours] kWebStrikeReachScale on the web strike's pick range (TargetSelection's DefaultRangesXZ +0x08 and DefaultRangesY +0x48: WebStrikeRange at +0xc of each,
+    // docs/re/ranged-target.md). The pick of type 2 (the traversal strike) is bound by DefaultRange (GadgetRange is unauthored) and is left alone: webstrike_host shows the
+    // unaware ped past 30 m taken by the traversal strike all the same (the line fire's type 1 target), and DefaultRange also bounds the shot's pick (type 0).
+    static void scaleReach(uint8_t* sel) {
+        for (const size_t ranges : {size_t(0x8), size_t(0x48)}) {
+            float web;
+            std::memcpy(&web, sel + ranges + 0xc, 4);
+            if (web > 0.0f) web *= kWebStrikeReachScale;
+            std::memcpy(sel + ranges + 0xc, &web, 4);
+        }
     }
 
     rt::SelectionConfig selection;

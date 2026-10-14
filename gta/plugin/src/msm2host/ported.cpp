@@ -122,7 +122,8 @@ constexpr float kHandBackGround = 0.3f;
 // Input actions (HeroButtonCache hashes).
 // The WAM peds' radius: the air melee's reach (HeroEnemyHalo's query: the largest range * 1.415 + 3, the swing kick's
 // 9 m range -> 15.7 m) rounded up.
-constexpr float kWamPedRadius = 16.0f;
+// [ours] The web strike's pick sees peds this much farther (rangedtarget.h kWebStrikeReachScale): the list the WAM and the pick share is widened for it.
+constexpr float kWamPedRadius = 16.0f * kWebStrikeReachScale;
 // The TargetData set HTM vf12 and CombatTracker read (the actors targeting the hero): every living human ped (the user's
 // decision) within the largest range vf12 tests, 50 m (.rdata 0x52fd0f8).
 constexpr float kEnemyRadius = 50.0f;

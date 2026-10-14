@@ -16,6 +16,7 @@
 //    has no target and flags bit 0 is set), so no line fire starts and nothing is drawn.
 //  - the target gone during the line fire (the ped leaves the world's list while Y is held): the line fire ends through its window, no exception.
 #include "ped_world.h"
+#include "rangedtarget.h"
 
 using namespace msm2host;
 using namespace msm2host::pedrig;
@@ -181,6 +182,39 @@ int main(int argc, char** argv) {
         Check(!r.threw, "the target gone: no exception");
         Check(r.frames("web_line_fire") > 0 && r.frames("synced_throw") == 0, "the target gone: the line fire ends without a yank");
         Check(idleAtEnd(r), "the target gone: back in the ground idle");
+    }
+    {  // 6. The reach (the user, 2026-10-14: "please increase the distance where I can web zip to others with triangle or swing them, the range is too little"). The plugin lists
+       //    the peds within 16 m x kWebStrikeReachScale of the hero (Ported's kWamPedRadius, honoured by this rig's PedWorld::peds) and MSM2's strike ranges (30 m) are scaled alike
+       //    (HostRangedTarget): a standing ped 31 m ahead, or 30 degrees off the camera's line, is picked by a tap and a hold, an unaware one by the traversal strike's pick (type 2)
+       //    too; 34 m is past the list.
+        const float list = 16.0f * kWebStrikeReachScale;
+        Check(list >= 32.0f, "the reach is at least twice the 16 m the pick had: the list's radius is " + std::to_string(list) + " m");
+        for (const bool aware : {true, false})
+            for (const float deg : {0.0f, 30.0f})
+                for (const float dist : {31.0f, 34.0f}) {
+                    const bool inside = dist < list;
+                    for (const bool hold : {false, true}) {
+                        PedWorld w;
+                        const float a = deg * 0.0174533f;
+                        w.ped[7].m = PedAt(dist * std::sin(a), dist * std::cos(a));
+                        w.ped[7].aware = aware;
+                        Script sc = hold ? held : tap;
+                        sc.yFrames = hold ? 21 : 6, sc.frames = 600;
+                        const Result r = Run(argv, w, sc);
+                        const std::string name = std::string("Y ") + (hold ? "held 0.35 s" : "tapped") + ", " + (aware ? "aware" : "unaware") + " ped " + std::to_string(int(dist)) + " m, " +
+                                                 std::to_string(int(deg)) + " degrees off the camera";
+                        show(name.c_str(), r);
+                        if (!inside) {
+                            Check(!r.threw && r.frames("web_line_fire") == 0 && r.maxLines == 0, name + ": past the list, no target, no line fire");
+                            continue;
+                        }
+                        const char* flight = aware ? "web_rush_to_melee" : "traversal_strike_flight";
+                        Check(!r.threw && r.after("idle", "web_line_fire"), name + ": the line fire starts");
+                        if (hold) Check(r.after("web_line_fire", "web_whip") && r.frames("melee_synced") == 0, name + ": the swing (web_whip), not the strike");
+                        else Check(r.after("web_line_fire", flight) && r.after(flight, "melee_synced"), name + ": the strike (" + flight + ", then the melee move)");
+                        Check(idleAtEnd(r), name + ": back in the ground idle");
+                    }
+                }
     }
     std::printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
     return g_fails != 0;
