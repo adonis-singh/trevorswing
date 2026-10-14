@@ -1073,10 +1073,7 @@ public:
         }
         setActorPos(pos_);
         // [ours] stairs.h: the body and the camera see the hero at the smoothed height on stairs; the mover keeps its own.
-        {
-            const StairsScope onStairs(*world_);
-            stairs_.frame({dt, pos_, move_ == Move::Ground && moverFull().mode == 0 && moverFull().ground.found != 0}, *world_);
-        }
+        stairs_.frame({dt, pos_, move_ == Move::Ground && moverFull().mode == 0 && moverFull().ground.found != 0}, *world_);
         shown_ = xf_;
         shown_.r[3].y += stairs_.lift();
         cameraFrame(dt, shown_);
@@ -6676,7 +6673,7 @@ private:
     std::string stairsRow() const override {
         const StairSmoother::Debug& d = stairs_.debug();
         char b[160];
-        std::snprintf(b, sizeof b, "%.4f/%.4f/%.4f/%.4f/%d/%d/%.3f/%.2f/%d", stairs_.lift(), pos_.y, d.mean, d.under, d.up, d.down, d.blend, d.weight,
+        std::snprintf(b, sizeof b, "%.4f/%.4f/%.4f/%.4f/%d/%d/%.3f/%.2f/%d/%d", stairs_.lift(), pos_.y, d.mean, d.under, d.up, d.down, d.blend, d.weight, d.proxied ? 1 : 0,
                       static_cast<int>(move_));
         return b;
     }
