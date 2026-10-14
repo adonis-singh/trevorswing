@@ -97,8 +97,6 @@ struct WebWhipHooks {
 };
 
 // The harness's readout of the web throw (ctl web_throw): the last throw's aim point, the place it left from and its launch, and the last frame's aim.
-// g_webThrowRule: 0 = the round-one rule (along the camera's heading, the fixed pitch; the aim point is still worked out and logged), 1 = throwaim.h. HARNESS ONLY, for the
-// before / after measurement.
 struct WebThrowLog {
     int throws = 0;
     Vec3 aim{}, from{}, velocity{};
@@ -108,7 +106,6 @@ struct WebThrowLog {
     bool person = false;
 };
 extern WebThrowLog g_webThrowLog;
-extern int g_webThrowRule;
 
 struct WebWhipFrame {
     double now = 0;

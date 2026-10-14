@@ -72,9 +72,6 @@ def main() -> None:
                     "rx 0.7 from 0.3 s to 1.5 s; the camera turns right). The web throw's aim follows the camera, so this turns the camera during the carry")
     ap.add_argument("--at", help="X/Y/Z: Trevor is put here first (a session starts on the plaza at 195,-933)")
     ap.add_argument("--cam-yaw", type=float, help="turn Trevor until the shown camera's yaw (cam_rz) is this many degrees (GTA's heading convention), within 1.5")
-    ap.add_argument("--web-rule", type=int, help="HARNESS ONLY, ctl web_throw: the web throw's aim rule, 0 the camera's heading (round one), 1 the aim point at the screen centre's ray")
-    ap.add_argument("--web-follow", type=int, default=0, help="HARNESS ONLY, ctl web_throw: the thing follows the pose's web end through the throw clip (round two B experiment)")
-    ap.add_argument("--web-face", type=int, default=1, help="HARNESS ONLY, ctl web_throw: faceTarget on / off (round two C)")
     ap.add_argument("--vehicle-side", type=float, default=0.0, help="metres the spawned vehicle stands to Trevor's right of straight ahead")
     ap.add_argument("--aim-car", help="MODEL/DIST/SIDE: a second vehicle, frozen, DIST metres ahead of Trevor and SIDE metres to his right: something far for the throw to aim at")
     ap.add_argument("--pre-look", default="", help="RX/SECONDS[/RY]: the right stick held this long before the first press (the camera is turned off the target first)")
@@ -176,8 +173,6 @@ def main() -> None:
         aim_car = g.parse(g.send(f"spawn_vehicle {model} {ax:.2f} {ay:.2f} {z:.2f} {(float(st['heading']) + 90) % 360:.1f}", 60))["vehicle"]
         g.send(f"native FREEZE_ENTITY_POSITION v i:{aim_car} b:1")
         print(f"aim car {aim_car} at {g.parse(g.send(f'entity {aim_car}'))['pos']}")
-    if a.web_rule is not None:
-        g.send(f"web_throw {a.web_rule} {a.web_follow} {a.web_face}")
     obj = None
     if a.object:
         # a prop through the natives (the ctl has no spawn command for one): the model's hash is GTA's joaat of its name

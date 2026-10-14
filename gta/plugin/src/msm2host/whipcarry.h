@@ -25,9 +25,6 @@
 
 namespace msm2host {
 
-inline bool g_whipFollowEnd = false;  // EXPERIMENT (round two B)
-inline bool g_whipFaceTarget = true;  // EXPERIMENT (round two C): webwhip.cpp faceTarget
-
 struct WhipCarry {
     enum class Stage { None, Line, Pull, Carry, Thrown };
 
@@ -168,13 +165,6 @@ struct WhipCarry {
                     float dp = in.clipPhase - prevClip;
                     if (dp < 0.0f) dp += 1.0f;
                     adv = kTwoPi * dp;
-                }
-            } else if (in.phase >= 4 && g_whipFollowEnd && in.webEnd) {
-                // EXPERIMENT (round two B): the throw clip's arm swings the pose's web end behind and whips it forward; the target keeps that bearing, as fast as kOmegaMax lets it.
-                const float dx = in.webEnd->r[3].x - o.x, dz = in.webEnd->r[3].z - o.z;
-                if (dx * dx + dz * dz > 0.16f) {
-                    const float d = wrapPi(std::atan2(dx, dz) - azimuth);
-                    adv = kSense * std::fmin(std::fmax(d, -kOmegaMax * in.dt), kOmegaMax * in.dt);
                 }
             } else if (in.phase >= 4) {
                 Vec3 rel = aim;

@@ -562,7 +562,7 @@ void Carry(char** argv, bool verbose) {
         Check(p.plays.size() == 1 && p.plays[0].clip.rfind("react_carry_idle", 0) == 0, "the shown class: the held pose React_Carry_Idle (the bake has no WebSling_Spin_* for the hunter)");
         Check(lowRoot > 0.94f, "the held pose's pelvis is on the hold (its root above it)");
     }
-    r.e.carryThrow(ped, {1.0f, 0.0f, 0.0f});
+    r.e.carryThrow(ped, {1.0f, 0.0f, 0.0f}, 0.0f, 0.0f);
     r.frame();
     const Vec3 v = p.velocity;
     const float speed = std::sqrt(v.x * v.x + v.y * v.y + v.z * v.z);
