@@ -196,3 +196,21 @@ out the car's forearm is 98 deg off in the spin live (with it 26.7). The rig's v
 - The thing is thrown at what the ray hits in the map or a vehicle; a ped in the middle of the picture is not an aim point (World::ray has no peds).
 - Not tried by hand: the camera on the user's pad; his own pitch habit decides how often the ray's hit (a wall) rather than the default point is used. In the usual view it is the default point (30 m, flat).
 - The launch speeds, the person's 1.5 x power, the car's two turns, the armed whip, the held-Triangle rule, the web ends on the thing and one web a hand are untouched.
+
+## Lead review of round two (claude, 2026-10-14)
+
+- Stacked on main 71cb27194 (11 commits, no conflict); the tree and the plugin build; [run] webthrow_host, webwhip_host, webstrike_host, enemy_host,
+  synced_guest_host, webshooter_host, takedown_press_host, finisher_press_host pass. Nothing under port/.
+- Live by the lead on the stacked build [run, th-ped-20261014-023132 and th-car-20261014-023209, the camera turning during the hold, throw_check.py]:
+  the person: MISS 0.53 m from the aim point (the default, 30.2 m from the release), the flight passes the screen centre's plane at 0.0 m (the release place is
+  2.2 m beside it), lands 3.9 m from the point, 33.9 m from the release; 3 iterations, residual 0.00003 degrees. The car in the lead's run met a plaza wall
+  0.20 s after the release, 14.1 m on (the heading the lead picked): no measure of the rule; the worker's open-ground car cases (0.21, 1.18, 0.09 m) are the
+  evidence for the car.
+- Sheets of the worker's two clips looked at: the person ends as a small figure in the middle of the picture; the car leaves the picture at its left edge beside
+  him and is not seen again (it is 80 m on within a second): the clip does not show the car arriving, only the numbers do. A car goes on past the 30 m point
+  and crosses the centre line beyond it.
+- No lead mutant (the worker's eight cover the rule's branches; the one gap it names, the carried vehicle passed to the ray at the call site, stays a gap).
+- B stays open: the arm in the throw's last half second (forearm to line 59 degrees mean, 100 max; the spin 39 for a person, 27 for a car). The worker's
+  finding: in the throw the clip's web end goes round his left to behind him and whips forward along his left, while our circle brings the thing forward on his
+  right. Round three.
+- Not built, to remember: a ped under the screen's centre is no aim point (World::ray has no peds); a person does not reach an aim beyond about 40 m.
