@@ -32,6 +32,7 @@
 #include "msm2host/settings.h"
 #include "msm2host/webshooter.h"
 #include "msm2host/webwhip.h"
+#include "msm2host/throwaim.h"
 #include "native_table.h"
 #include "natives.h"
 
