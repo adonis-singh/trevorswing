@@ -183,6 +183,28 @@ int main(int argc, char** argv) {
         Check(r.frames("web_line_fire") > 0 && r.frames("synced_throw") == 0, "the target gone: the line fire ends without a yank");
         Check(idleAtEnd(r), "the target gone: back in the ground idle");
     }
+    // 1d. Every hold length is a strike or a swing, never the line fire alone (the user, 2026-10-14: "sometimes does the weird thing of attaching webs to them, not swinging them,
+    //     then trevor does some claw swipe with his hands and it just pushes them back"): a press let go 18 .. 20 frames (0.30 .. 0.33 s) after it was past the Local's yank hold
+    //     (mode 1, counted from the press) and short of the host's own count (from the state's entry, four frames later), and the yank was declined with the strike no longer
+    //     taken. From 18 frames the swing, below it the strike, with the ped standing and the hero running, aware and unaware.
+    for (const bool run : {false, true})
+        for (const bool aware : {true, false}) {
+            int firstSwing = -1;
+            for (int yf = 4; yf <= 40; ++yf) {
+                PedWorld w;
+                w.ped[7].m = PedAt(0, 8);
+                w.ped[7].aware = aware;
+                Script sc = held;
+                sc.yFrames = yf, sc.frames = 600, sc.stickFrom = run ? 50 : -1;
+                const Result r = Run(argv, w, sc);
+                const bool swing = r.frames("web_whip") > 0, strike = r.frames("melee_synced") > 0;
+                const std::string name = std::string("Y held ") + std::to_string(yf) + " frames, " + (run ? "hero running" : "hero standing") + ", " + (aware ? "aware" : "unaware") + " ped 8 m ahead";
+                if (swing && firstSwing < 0) firstSwing = yf;
+                Check(!r.threw && r.frames("web_line_fire") > 0 && (swing != strike) && r.frames("synced_throw") == 0, name + ": the line fire ends in a swing or a strike, not nothing: " + r.sequence());
+                Check((yf >= 18) == swing, name + (swing ? ": a swing" : ": a strike"));
+            }
+            Check(firstSwing == 18, std::string(run ? "running, " : "standing, ") + (aware ? "aware" : "unaware") + ": MSM2's yank hold, 0.30 s of the press, is the first swing: " + std::to_string(firstSwing) + " frames");
+        }
     {  // 6. The reach (the user, 2026-10-14: "please increase the distance where I can web zip to others with triangle or swing them, the range is too little"). The plugin lists
        //    the peds within 16 m x kWebStrikeReachScale of the hero (Ported's kWamPedRadius, honoured by this rig's PedWorld::peds) and MSM2's strike ranges (30 m) are scaled alike
        //    (HostRangedTarget): a standing ped 31 m ahead, or 30 degrees off the camera's line, is picked by a tap and a hold, an unaware one by the traversal strike's pick (type 2)

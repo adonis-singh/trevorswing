@@ -81,9 +81,11 @@ struct HostWebStrike::Impl final : wl::LineEngine {
     std::optional<st::WebRushData> flightReq;
     bool flightRush = false;  // the request is HeroStateWebRushToMelee's
     bool meleeReq = false, fallReq = false, windowReq = false, yankReq = false;
-    // The web yank button's hold through the line fire: down this long without a break, and whether that reached MSM2's yank hold (kYankHold, YankButton 0x128c250's
-    // ButtonHeld). The yank's question to the hooks carries it: a hold let go before the fire clip's end is still a hold.
-    float yankDown = 0;
+    // The web yank button's hold through the line fire: whether it reached MSM2's yank hold (kYankHold, YankButton 0x128c250's ButtonHeld on the button's own hold time, which
+    // counts from the press, the frames before the state starts included). The yank's question to the hooks carries it: a hold let go before the fire clip's end is still a hold.
+    // (The host counted the button's frames from the state's entry, four frames after the press: a press let go 0.30 .. 0.33 s after it had made the Local's mode 1, MSM2's
+    // yank, but not the host's hold, so the yank was declined and no strike was taken: the lines went out and nothing followed. The user, 2026-10-14: "sometimes does the weird
+    // thing of attaching webs to them, not swinging them".)
     bool yankHeld = false;
     bool rush = false;  // Phase::Flight is HeroStateWebRushToMelee (the ground strike), else the TSF
     alignas(16) st::WebLineFireProc wlf{};
@@ -1104,7 +1106,6 @@ void HostWebStrike::enter(const WebStrikeFrame& f) {
     m.phase = Impl::Phase::LineFire;
     m.enterTime = f.now;
     m.meleeReq = m.fallReq = false;
-    m.yankDown = 0;
     m.yankHeld = false;
     m.flightReq.reset();
     std::memset(&m.wlf, 0, sizeof m.wlf);
@@ -1125,8 +1126,7 @@ HostWebStrike::Next HostWebStrike::check(const WebStrikeFrame& f) {
     if (m.phase == Impl::Phase::LineFire) {
         Impl::LocalEngine le(m);
         const st::WebLineFireLocalGlobals g{kDirYank, kStrikeCamera, kPullTime, kYankHold, f.frame, kRetargetOn};
-        m.yankDown = f.input->down(kWebYankBot, true) ? m.yankDown + f.dt : 0.0f;
-        m.yankHeld = m.yankHeld || m.yankDown >= kYankHold;
+        m.yankHeld = m.yankHeld || msm2::input::ButtonHeld(f.input->cache(), kWebYankBot, kYankHold, -1.0f, true, true, f.input->now());
         m.flightReq.reset();
         if (!st::WlflCheckTransitions(m.wlfl, g, le)) return Next::None;
         if (m.meleeReq) return Next::Melee;
