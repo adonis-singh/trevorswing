@@ -774,7 +774,12 @@ struct HostWebStrike::Impl final : wl::LineEngine {
             const st::TraversalStrikeIds ids{0, 0};
             return st::TransitionTraversalStrike(t, ids, e);
         }
-        bool TmVf268(uint64_t t, uint32_t, uint8_t, bool, uint32_t) override { return yank(t); }
+        // The yank asked for by a hold (the Local's mode 1). When the hooks decline it (the hero too high for the swing), the hold is the strike (OURS: the Local takes the strike only
+        // in its mode 3, a press let go early; here the hold already made it mode 1, and the lines went out with nothing after them).
+        bool TmVf268(uint64_t t, uint32_t, uint8_t, bool, uint32_t) override {
+            if (yank(t)) return true;
+            return o.yankHeld && TmVf4e8(t);
+        }
         bool TmVf168(const uint8_t q[0x90]) override { return o.melee(q); }
         bool TmVf1a0() override { return false; }
         // HTM +0x4e8 0x11225d0 (the web strike pick's ground strike): the picker's query (2, 3, target, 0x20), then HTM +0x198 0x110a0c0 on it: HeroStateWebRushToMelee, or

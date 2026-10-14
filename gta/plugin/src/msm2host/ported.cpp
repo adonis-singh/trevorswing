@@ -124,6 +124,8 @@ constexpr float kHandBackGround = 0.3f;
 // 9 m range -> 15.7 m) rounded up.
 // [ours] The web strike's pick sees peds this much farther (rangedtarget.h kWebStrikeReachScale): the list the WAM and the pick share is widened for it.
 constexpr float kWamPedRadius = 16.0f * kWebStrikeReachScale;
+// [ours] The highest the hero may be, above the ground, for a held Triangle at a person to swing him (the web throw's state lowers the hero 10 m at most before it ends).
+constexpr float kAirYankHeight = 10.0f;
 // The TargetData set HTM vf12 and CombatTracker read (the actors targeting the hero): every living human ped (the user's
 // decision) within the largest range vf12 tests, 50 m (.rdata 0x52fd0f8).
 constexpr float kEnemyRadius = 50.0f;
@@ -8083,7 +8085,11 @@ private:
         // for an aware one: a hold let go before that became the strike. The user, 2026-10-13, playing: "how the hell do I throw people? Whenever I try holding
         // triangle on them, it just web zips to them and goes to their back and does the back finisher".)
         bool yank(int ped, const Mat4& world, bool held) override {
-            if (!(held || o->input_->down(kActDash, true)) || o->moverFull().contactTime < 0.0f) return false;
+            if (!(held || o->input_->down(kActDash, true))) return false;
+            // [ours] In the air the swing is given too (a hold at a person while jumping or falling gave the lines and nothing after them: the yank was declined and the strike not
+            // taken; the user, 2026-10-14). The state hangs the hero where the line fire held him and lowers him: from 10.5 m up it ends on the ground (webstrike_host). Higher,
+            // MSM2's own air strike (the zip and the kick) is what a hold gets, see HostWebStrike's TmVf268.
+            if (o->moverFull().contactTime < 0.0f && o->moverFull().heightAbove > kAirYankHeight) return false;
             // An armed ped is whipped (its weapon taken). An unarmed one is swung round on the web and thrown ([ours] on MSM2's animation; the user, 2026-10-12: "real
             // spin", and 2026-10-13 of the kick throw that a hold without RB gave: "theres no swing at all"). MSM2's own kick throw is what is left when the web throw
             // declines the ped.

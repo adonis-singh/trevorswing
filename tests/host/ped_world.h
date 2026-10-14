@@ -334,6 +334,7 @@ struct Script {
     std::vector<int> rbTaps;      // frames at which RB goes down for four frames
     int stickFrom = -1;           // the move stick forward from this frame on
     int jumpAt = -1;              // A down for four frames from this frame (the jump)
+    float startHeight = 0;        // the hero starts this far above the floor, falling (0: standing)
     float dt = kDt;               // the step
     AudioTrace* audio = nullptr;  // the sounds the host would post, per frame (audio_trace.h)
     // A gunman's ranged attack on the hero as GtaThreats::frame posts it (ped 7 as the attacker, 6 m ahead): registered at threatAt, listed on screen every frame to
@@ -348,8 +349,8 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
     auto traversal = makePorted(argv[1], anim);
     traversal->setGuests(&enemies);
     g_oneHit = sc.oneHit;
-    Seed seed{{0, kPedOrigin, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
-    seed.ground = true;
+    Seed seed{{0, kPedOrigin + sc.startHeight, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
+    seed.ground = sc.startHeight <= 0.0f;
     traversal->enter(seed, world);
     if (sc.audio) takeActorEvents(), takeImpactSounds(), takeEnemyClipSounds(), takeEnemyActorEvents();  // the earlier runs' leftovers
     Observed observed{seed.pos, seed.vel};
