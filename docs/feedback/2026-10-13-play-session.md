@@ -150,3 +150,11 @@ Also please increase the distance where I can web zip to others with triangle or
 - Checked headless on aa249c5ae [run, screenshots looked at]: the pad's Options held 0.25 s: the menu open at 1.5 s and at 3 s after; the keyboard's BackSpace
   closes it, Trevor idle after; Escape also closes it (on main e0ddb1d58 neither key closed it). Seen: while the menu is fully open the plugin's script does
   not tick (ctl gets no reply), so nothing of the mod can act under it. Not checked: the real controller's Circle.
+
+## Verbatim (the user, 2026-10-14)
+screw weapon grab, just person grab imo
+
+- Done (c04d4a64c): a held Triangle at an armed ped swings him like an unarmed one; GtaWorld::carryable no longer refuses an armed ped (it did: an armed ped
+  would have fallen to the kick throw); MSM2's Web Whip of the weapon is behind `g_weaponWhip` (off), on only in its tests. Live [run, arm1 / arm2]: web_line_fire
+  50, web_whip 176 (the person's spin; the weapon whip is 113), the ped dead at 2.20 s.
+- P2 stairs round two and P3's fallback / the Triangle reach (claude-stairs2, claude-yankrange): merged with lead reviews in their logs.
