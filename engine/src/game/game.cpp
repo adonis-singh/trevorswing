@@ -517,6 +517,7 @@ Vec3 Game::cameraEye() const { return g(mh::row(impl_->cam, 3)); }
 Vec3 Game::cameraForward() const { return g(mh::row(impl_->cam, 2)); }
 Vec3 Game::cameraUp() const { return g(mh::row(impl_->cam, 1)); }
 float Game::fov() const { return impl_->fov; }
+std::string Game::stairsRow() const { return impl_->trav ? impl_->trav->stairsRow() : std::string("-"); }
 uint32_t Game::graphClass() const {
     const msm2::animgraph::Instance* layer0 = impl_->swingAnim->heroGraph().Current(0);
     return layer0 ? layer0->cls->hash() : 0u;
