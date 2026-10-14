@@ -279,3 +279,19 @@ The target in both is small at the far end of the picture (25 .. 28 m); the car 
 - The pick is horizontal + inside the picture, not the 3D 4 degrees of the brief (reason above). In a crowd the nearest to the centre line wins, which can be an ambient ped, not the one meant.
 - The person-throw landing is 0.5 .. 1.7 m short of the point (the ragdoll drag is a fit). The car-turn case's 11 m miss (something in the way) is the same as before.
 - Not tried by hand: the user's pad. kPickAngleDeg / kKeepFactor are the numbers to change if it picks too much or too little.
+
+## Lead review of round three (claude, 2026-10-14)
+
+- Stacked on main 476f2e457 (12 commits, no conflict); the tree and the plugin build; [run] webthrow_host, webwhip_host, webstrike_host, enemy_host,
+  synced_guest_host, webshooter_host pass. Nothing under port/.
+- Task 2 live by the lead on the stacked build [run, t3-car-20261014-032832 and t3-ped-20261014-032913: `--cam-yaw 320 --aim-ped 25/1`, throw_check.py]:
+  the car: the aim is the ped's place (24.3 m from the release), MISS 0.81 m, the flight passes the screen centre's plane at 0.0 m (released 4.4 m beside it),
+  the aim ped dead and carried 54 m on. The person: aim 24.9 m, MISS 0.43 m, lands 0.5 m from the point; the aim ped's health stayed 200 (not hit, or
+  touched without damage; the worker's run took 16). throw_check.py still prints "default point" for a picked entity: its label, not the rule.
+- Task 1: the worker's finding corrects the lead's own target. The whip clip holds the right arm overhead with the web end circling below it: the clip's own
+  forearm is 90 degrees (mean) off the line to its own web end, so "forearm along the line" was never what MSM2's animation does, and the numbers of rounds one
+  and two for it measured the wrong thing (and round two's rig forearm was a zero vector). What round one fixed stands (he turns with the circle). What is
+  still open by eye, not by that number: in the throw the web end whips forward along his left while the thing comes forward on his right; and the facing step
+  of 19.6 degrees a row with the camera turning (the lead's limit was 18). Arm IK is out: GTA's bones do not see it and the web is built from the bones.
+- Sheet of the worker's car clip looked at (30 frames): the car is lifted on the web, goes round him with the web from his raised hands, leaves; he ends upright.
+  At 3 frames a second the arm's motion cannot be judged: the user's eye on the clips is the check.
