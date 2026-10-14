@@ -7,11 +7,17 @@
 //      ahead of him (live, docs/log/claude-webthrow.md round two): an aim there would be a lob at his feet, not a throw. Half of kDefaultDistance.
 //      kDefaultDistance 30 m: a person's launch (30 m/s, losing 0.47 of its speed a second in the air) arrives at 30 m at chest height on a 15 degree arc and at 40 m only on a
 //      26 .. 31 degree lob that is out of reach at 41 m; a thrown vehicle (84 m/s) is flat at either.
+//      A person or a vehicle in the middle of the picture is an aim (the lead's brief, round three; OURS): among the peds and vehicles the World lists, the one nearest the centre
+//      ray within kPickAngle (4 degrees: a standing person at 25 m is 1.8 / 25 = 4 degrees tall, so the ray is on him or within a body's height of him; a vehicle adds its box's
+//      angular half size), kPickMin .. kPickMax (6 .. 60 m) from him horizontally with a clear line, is the aim point at its chest (a vehicle: its box centre), led by its velocity
+//      times the flight time (one iteration), and it wins over the ray's hit unless that is nearer to him. Not the thing on his web, not the dead, not a ragdoll.
 //   2. The launch: from the thing's place at the release to the aim point, horizontally; the pitch solved for the launch speed and gravity so that it arrives at the aim point
 //      (the flatter of the two ballistic solutions; out of reach: the pitch of the longest throw).
 #pragma once
 #include <algorithm>
 #include <cmath>
+#include <stdexcept>
+#include <vector>
 
 #include "traversal.h"
 
@@ -19,12 +25,15 @@ namespace msm2host::throwaim {
 
 constexpr float kSkipStep = 6.0f;  // metres past the carried vehicle's near face the ray goes on from
 constexpr float kMinDistance = 15.0f, kDefaultDistance = 30.0f, kChestHeight = 1.3f, kRayLength = 250.0f;
+constexpr float kPickAngleDeg = 4.0f, kPickMin = 6.0f, kPickMax = 60.0f;
+constexpr float kPersonSpeed = 29.0f, kVehicleSpeed = 84.0f;  // horizontal launch speeds, m/s [run: ped 29.2, car 84 .. 92] for the lead's flight time
 constexpr float kPersonDrag = 0.47f, kVehicleDrag = 0.0f;  // 1/s, measured live (docs/log/claude-webthrow.md round two)
 constexpr float kGravity = 9.8f;  // GTA's and MSM2's (the fly back's gravity 9.8, docs/log/claude-yankport.md)
 
 struct Point {
     Vec3 at{};
     bool hit = false;  // the ray's, not the default
+    int entity = 0;    // the ped or vehicle that is the aim (a person or vehicle in the middle of the picture), else 0
 };
 
 inline Vec3 flat(const Vec3& v) {
@@ -32,8 +41,65 @@ inline Vec3 flat(const Vec3& v) {
     return l > 1e-5f ? Vec3{v.x / l, 0.0f, v.z / l} : Vec3{0.0f, 0.0f, 1.0f};
 }
 
+// The seconds a launch of `speed` m/s (horizontal) takes to cover `dist` m under the linear drag `drag` (1/s), as heightAt: dist / speed without drag.
+inline float flightTime(float speed, float dist, float drag) {
+    if (drag < 1e-6f) return dist / speed;
+    const float r = 1.0f - drag * dist / speed;
+    return r > 0.05f ? -std::log(r) / drag : 3.0f;
+}
+
+// OURS: the ped or vehicle in the middle of the picture (header); `speed` and `drag` are the thing's launch (flight time for the lead). `skip`: the thing on the web.
+inline bool pick(World& world, const Vec3& c, const Vec3& f, const Vec3& hero, int skip, float speed, float drag, Point* out) {
+    constexpr float kPi = 3.14159265f;
+    const Vec3 chest{hero.x, hero.y + kChestHeight, hero.z};
+    float bestAngle = 1e9f;
+    Vec3 bestAt{}, bestV{};
+    int bestEntity = 0;
+    const auto consider = [&](int entity, const Vec3& at, const Vec3& v, float halfSize) {
+        const float horizontal = std::hypot(at.x - hero.x, at.z - hero.z);
+        if (horizontal < kPickMin || horizontal > kPickMax) return;
+        const Vec3 d{at.x - c.x, at.y - c.y, at.z - c.z};
+        const float l = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+        if (!(l > 1e-3f)) return;
+        const float cosine = (d.x * f.x + d.y * f.y + d.z * f.z) / l;
+        const float angle = std::acos(std::fmin(std::fmax(cosine, -1.0f), 1.0f)) * 180.0f / kPi;
+        if (angle > kPickAngleDeg + std::atan(halfSize / l) * 180.0f / kPi || angle >= bestAngle) return;
+        bestAngle = angle, bestAt = at, bestV = v, bestEntity = entity;
+    };
+    std::vector<WorldPed> peds;
+    world.peds(hero, kPickMax, peds);
+    for (const WorldPed& p : peds) {
+        if (p.entity == skip || p.dead || p.ragdoll || !p.visible) continue;
+        consider(p.entity, {p.m.r[3].x, p.m.r[3].y + kChestHeight, p.m.r[3].z}, p.velocity, 0.0f);
+    }
+    std::vector<Volume> volumes;
+    world.gather(hero, kPickMax, volumes);
+    for (const Volume& v : volumes) {
+        if (v.entity == 0 || v.entity == skip) continue;
+        const Vec3 at{v.rec->center[0], v.rec->center[1], v.rec->center[2]};
+        RayHit h{};
+        if (world.ray(chest, at, h) && h.entity != v.entity) continue;  // something else is in the way
+        Vec3 vel{};
+        try {
+            vel = world.entityVelocity(v.entity);
+        } catch (const std::logic_error&) {
+        }
+        consider(v.entity, at, vel, v.rec->radius);
+    }
+    if (!bestEntity) return false;
+    // One iteration of the lead: the flight time to where it is, then to where it will be.
+    Vec3 at = bestAt;
+    const Vec3 vel{bestV.x, 0.0f, bestV.z};
+    for (int i = 0; i < 2; ++i) {
+        const float dist = std::fmax(std::hypot(at.x - hero.x, at.z - hero.z), 1.0f), t = flightTime(speed, dist, drag);
+        at = {bestAt.x + vel.x * t, bestAt.y, bestAt.z + vel.z * t};
+    }
+    out->at = at, out->hit = false, out->entity = bestEntity;
+    return true;
+}
+
 // `camera`: the shown camera's matrix (rows X, Y, Z = forward, translation); `hero`: his feet; `skip`: an entity the ray goes through (the vehicle on his web).
-inline Point point(World& world, const Mat4& camera, const Vec3& hero, int skip) {
+inline Point point(World& world, const Mat4& camera, const Vec3& hero, int skip, float speed = kPersonSpeed, float drag = kPersonDrag) {
     const Vec3 c{camera.r[3].x, camera.r[3].y, camera.r[3].z};
     Vec3 f{camera.r[2].x, camera.r[2].y, camera.r[2].z};
     const float fl = std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
@@ -55,6 +121,9 @@ inline Point point(World& world, const Mat4& camera, const Vec3& hero, int skip)
         if (std::hypot(h.pos.x - hero.x, h.pos.z - hero.z) >= kMinDistance) p.at = h.pos, p.hit = true;
         break;
     }
+    // A person or vehicle in the middle of the picture wins over the ray's hit when it is nearer than it (and over the default point).
+    Point t;
+    if (pick(world, c, f, hero, skip, speed, drag, &t) && (!p.hit || std::hypot(t.at.x - hero.x, t.at.z - hero.z) < std::hypot(p.at.x - hero.x, p.at.z - hero.z))) return t;
     return p;
 }
 

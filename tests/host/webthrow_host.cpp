@@ -97,6 +97,7 @@ struct FloorWorld final : World {
     };
     void peds(Vec3, float, std::vector<WorldPed>& out) override {
         out.clear();
+        out.insert(out.end(), extraPeds.begin(), extraPeds.end());
         if (!hasPed) return;
         if (goneAfter >= 0 && released && frame - releasedFrame > goneAfter) return;
         // A released ped stays in the world as GtaWorld::peds lists it: GTA's ragdoll, dead when the hero's hit had taken its health.
@@ -166,7 +167,38 @@ struct FloorWorld final : World {
     void carryMove(int, const Vec3& to, float, float) override { ++carryMoves, vehicle.pos = to; }
     void carryThrow(int, const Vec3& v) override { ++carryThrows, thrown = v, vehicleFlying = true, thrownFrame = frame; }
     void carryDrop(int) override { ++carryDrops; }
-    void gather(Vec3, float, std::vector<Volume>& out) override { out.clear(); }
+    // Other peds and vehicles of the scene (the aim's pick, throwaim.h): standing ones the test places; the vehicles' boxes are volumes with an entity.
+    std::vector<WorldPed> extraPeds;
+    struct ExtraVehicle {
+        int entity;
+        tsvol::Record rec;
+        Vec3 velocity;
+    };
+    std::vector<ExtraVehicle> extraVehicles;
+    void addVehicle(int entity, Vec3 at, Vec3 velocity = {}) {
+        ExtraVehicle v{entity, {}, velocity};
+        v.rec.center[0] = at.x, v.rec.center[1] = at.y, v.rec.center[2] = at.z;
+        v.rec.half_extents[0] = 0.9f, v.rec.half_extents[1] = 0.7f, v.rec.half_extents[2] = 2.3f;
+        v.rec.radius = 2.55f;
+        extraVehicles.push_back(v);
+    }
+    void addPed(int entity, Vec3 feet, Vec3 velocity = {}, bool dead = false) {
+        WorldPed p;
+        p.entity = entity;
+        p.m = pedM;
+        p.m.r[3] = {feet.x, feet.y, feet.z, 1.0f};
+        p.velocity = velocity, p.visible = true, p.dead = dead, p.health = dead ? 0.0f : 150.0f;
+        extraPeds.push_back(p);
+    }
+    void gather(Vec3, float, std::vector<Volume>& out) override {
+        out.clear();
+        for (const ExtraVehicle& v : extraVehicles) out.push_back({&v.rec, v.entity});
+    }
+    Vec3 entityVelocity(int e) override {
+        for (const ExtraVehicle& v : extraVehicles)
+            if (v.entity == e) return v.velocity;
+        return {};
+    }
     float wallZ = 0.0f;  // a wall across the floor at this z (0: none): a ray that crosses it hits it
     float ledgeZ = 0.0f, ledgeY = 0.0f;  // beyond this z (0: nowhere) the floor a ray or a sweep finds is at ledgeY
     bool solidVehicle = false;  // the vehicle has a body a ray hits (GTA's does: a web line's end ray meets it and reports the entity)
@@ -1273,6 +1305,106 @@ int main(int argc, char** argv) {
         w.vehicle.pos = {0.0f, 1.2f, 9.0f};  // nearer than the minimum distance: not an aim point; the default
         const throwaim::Point near = throwaim::point(w, kCamera, hero, 0);
         Check(!near.hit && std::fabs(near.at.z - throwaim::kDefaultDistance) < 0.1f, "throwaim::point: a vehicle 9 m ahead is nearer than the minimum distance: the default point");
+    }
+    {  // A person or a vehicle thrown at a person 25 m ahead, 1 m off the screen's centre (the aim's pick, OURS): the flight arrives at his chest.
+        for (int kind = 0; kind < 2; ++kind) {
+            FloorWorld w;
+            (kind ? w.hasVehicle : w.hasPed) = true;
+            w.addPed(20, {1.0f, 0.0f, 25.0f});
+            Script sc{300, kind ? -1 : 9, 620};
+            g_webThrowLog = {};
+            const Result r = Run(argv, w, sc);
+            const int at = kind ? w.thrownFrame : w.releasedFrame;
+            const std::string n = std::string(kind ? "vehicle" : "ped") + " thrown at a person 25 m ahead, 1 m off the centre";
+            if (!Check(!r.threw && at > 0, n + ": thrown")) continue;
+            const WebThrowLog& log = g_webThrowLog;
+            const Vec3 v = kind ? w.thrown : w.releaseVelocity, chest{1.0f, throwaim::kChestHeight, 25.0f};
+            const float miss = flightMiss(log.from, v, kind ? throwaim::kVehicleDrag : throwaim::kPersonDrag, chest);
+            std::printf("      %s: aim entity %d at (%.2f %.2f %.2f); the flight passes his chest at %.2f m (the plain point would be %.1f m from it)\n", n.c_str(), log.aimEntity, log.aim.x, log.aim.y, log.aim.z, miss,
+                        std::hypot(throwaim::kDefaultDistance - 25.0f, 1.0f));
+            Check(log.aimEntity == 20, n + ": the aim is the person");
+            Check(miss < 1.0f, n + ": the flight passes his chest within 1 m");
+        }
+    }
+    {  // throwaim::point: a person or a vehicle in the middle of the picture is an aim (OURS, throwaim.h; the lead's brief, round three)
+        const Vec3 hero{0.0f, 0.0f, 0.0f};
+        const auto show = [](const char* n, const throwaim::Point& p) { std::printf("      pick %s: aim (%.2f %.2f %.2f) entity %d ray %d\n", n, p.at.x, p.at.y, p.at.z, p.entity, int(p.hit)); };
+        const auto leadAt = [](float speed, float drag, float x0, float z0, float vx) {  // the same lead, written out: two passes of flight time over the distance to the led point
+            float x = x0;
+            for (int i = 0; i < 2; ++i) {
+                const float d = std::hypot(x, z0), t = drag > 0.0f ? -std::log(1.0f - drag * d / speed) / drag : d / speed;
+                x = x0 + vx * t;
+            }
+            return x;
+        };
+        {
+            FloorWorld w;
+            w.addPed(20, {0.0f, 0.0f, 25.0f});
+            const throwaim::Point p = throwaim::point(w, kCamera, hero, 0);
+            show("a person 25 m ahead on the centre", p);
+            Check(p.entity == 20 && !p.hit && std::fabs(p.at.x) < 0.01f && std::fabs(p.at.y - throwaim::kChestHeight) < 0.01f && std::fabs(p.at.z - 25.0f) < 0.01f, "pick: a person 25 m ahead on the screen's centre is the aim point, at his chest");
+            FloorWorld a;
+            a.addPed(20, {1.0f, 0.0f, 25.0f});
+            const throwaim::Point pa = throwaim::point(a, kCamera, hero, 0);
+            show("a person 25 m ahead, 1 m off the centre", pa);
+            Check(pa.entity == 20 && std::fabs(pa.at.x - 1.0f) < 0.01f, "pick: a person 1 m off the centre (2 degrees from the ray) is picked");
+            FloorWorld b;
+            b.addPed(20, {4.0f, 0.0f, 25.0f});
+            const throwaim::Point pb = throwaim::point(b, kCamera, hero, 0);
+            show("a person 25 m ahead, 4 m off the centre", pb);
+            Check(pb.entity == 0 && !pb.hit && std::fabs(pb.at.z - throwaim::kDefaultDistance) < 0.01f, "pick: a person 4 m off the centre (7.8 degrees) is not picked: the default point");
+            FloorWorld c1;
+            c1.addPed(20, {0.0f, 0.0f, 25.0f}), c1.wallZ = 40.0f;
+            const throwaim::Point pc = throwaim::point(c1, kCamera, hero, 0);
+            Check(pc.entity == 20, "pick: a person in the centre at 25 m wins over a wall behind him at 40 m");
+            FloorWorld c2;
+            c2.addPed(20, {0.0f, 0.0f, 25.0f}), c2.wallZ = 20.0f;
+            const throwaim::Point pd = throwaim::point(c2, kCamera, hero, 0);
+            show("a person at 25 m behind a wall at 20 m", pd);
+            Check(pd.entity == 0 && pd.hit && std::fabs(pd.at.z - 20.0f) < 0.1f, "pick: a wall at 20 m is nearer than the person at 25 m: the ray's hit stays the aim point");
+            FloorWorld d;
+            d.addPed(20, {0.0f, 0.0f, 25.0f}, {}, true);
+            d.addPed(21, {0.0f, 0.0f, 28.0f});
+            d.extraPeds[1].ragdoll = true;
+            d.addPed(22, {0.0f, 0.0f, 30.0f});
+            d.extraPeds[2].visible = false;
+            const throwaim::Point pe = throwaim::point(d, kCamera, hero, 0);
+            Check(pe.entity == 0, "pick: a dead person, a ragdoll and one without a clear line are not aims");
+            FloorWorld e;
+            e.addPed(20, {0.0f, 0.0f, 5.0f});
+            e.addPed(21, {0.0f, 0.0f, 70.0f});
+            Check(throwaim::point(e, kCamera, hero, 0).entity == 0, "pick: 5 m (under the minimum) and 70 m (over the maximum) are not aims");
+            FloorWorld f;
+            f.addPed(20, {0.0f, 0.0f, 25.0f});
+            Check(throwaim::point(f, kCamera, hero, 20).entity == 0, "pick: the person on the web is not an aim");
+            FloorWorld g;
+            g.addPed(20, {1.2f, 0.0f, 20.0f});  // 2.9 degrees from the ray
+            g.addPed(21, {0.4f, 0.0f, 40.0f});  // 0.5 degrees
+            const throwaim::Point pg = throwaim::point(g, kCamera, hero, 0);
+            Check(pg.entity == 21, "pick: of two the one nearer the ray is picked (0.5 degrees against 2.9)");
+            FloorWorld h;
+            h.addPed(20, {0.0f, 0.0f, 25.0f}, {3.0f, 0.0f, 0.0f});
+            const throwaim::Point ph = throwaim::point(h, kCamera, hero, 0);
+            const float want = leadAt(throwaim::kPersonSpeed, throwaim::kPersonDrag, 0.0f, 25.0f, 3.0f);
+            show("a person walking right at 3 m/s", ph);
+            Check(ph.entity == 20 && std::fabs(ph.at.x - want) < 0.05f && want > 3.0f, "pick: a walking person is led by his velocity times the flight time (" + std::to_string(ph.at.x).substr(0, 4) + " m, expected " + std::to_string(want).substr(0, 4) + ")");
+            const float carWant = leadAt(throwaim::kVehicleSpeed, throwaim::kVehicleDrag, 0.0f, 25.0f, 3.0f);
+            const throwaim::Point pj = throwaim::point(h, kCamera, hero, 0, throwaim::kVehicleSpeed, throwaim::kVehicleDrag);
+            Check(std::fabs(pj.at.x - carWant) < 0.05f && pj.at.x < ph.at.x - 1.0f, "pick: a vehicle's flight is shorter, the lead with it (" + std::to_string(pj.at.x).substr(0, 4) + " m)");
+            FloorWorld k;
+            k.addVehicle(31, {0.0f, 0.7f, 30.0f});
+            const throwaim::Point pk = throwaim::point(k, kCamera, hero, 0);
+            show("a vehicle 30 m ahead", pk);
+            Check(pk.entity == 31 && std::fabs(pk.at.y - 0.7f) < 0.01f && std::fabs(pk.at.z - 30.0f) < 0.01f, "pick: a vehicle in the centre at 30 m is the aim point, at its box's centre");
+            FloorWorld m;
+            m.addVehicle(31, {0.0f, 0.7f, 30.0f}), m.wallZ = 20.0f;
+            const throwaim::Point pm = throwaim::point(m, kCamera, hero, 0);
+            Check(pm.entity == 0 && pm.hit, "pick: a vehicle behind a wall has no clear line: not an aim");
+            FloorWorld n;
+            n.addVehicle(31, {0.0f, 0.7f, 30.0f}, {0.0f, 0.0f, 10.0f});
+            const throwaim::Point pn = throwaim::point(n, kCamera, hero, 0, throwaim::kVehicleSpeed, throwaim::kVehicleDrag);
+            Check(pn.entity == 31 && pn.at.z > 33.0f && pn.at.z < 34.5f, "pick: a vehicle driving away at 10 m/s is led by 10 m/s times its flight time (" + std::to_string(pn.at.z).substr(0, 5) + " m)");
+        }
     }
     {  // WhipCarry::releaseHeading: the heading from the circle's release place to the aim point, where the place is the one whose tangent is that heading (OURS, whipcarry.h)
         const Vec3 o{1.0f, 0.0f, -2.0f};

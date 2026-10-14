@@ -104,6 +104,7 @@ struct WebThrowLog {
     float pitchDeg = 0.0f, aimResidualDeg = 0.0f;
     int aimIterations = 0;
     bool person = false;
+    int aimEntity = 0;  // the ped or vehicle the aim point is on (throwaim.h), 0: the ray's hit or the default point
 };
 extern WebThrowLog g_webThrowLog;
 
