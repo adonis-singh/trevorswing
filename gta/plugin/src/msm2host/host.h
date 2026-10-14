@@ -238,6 +238,7 @@ private:
     bool groundPrev_ = false;  // traversal-only mode: last frame was a Traversal::ground frame
     Intent intent_ = Intent::None;
     bool wheelOpen_ = false;  // GTA's weapon wheel held open over MSM2 mode (Host::tick)
+    bool pauseSettle_ = false;  // GTA's pause menu was open: the pad stays released for the host until every button is up (Host::tick)
     uint32_t intentPrev_ = 0;  // the pad's buttons last frame (presses)
     float gtaHold_ = 0;  // seconds left of kIntentHold
     Intent replay_ = Intent::None;  // the press passed on to GTA after the hand-back

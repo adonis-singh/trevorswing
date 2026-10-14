@@ -554,6 +554,14 @@ void Host::tick() {
             return;
         world_.loadCollision(engineCacheDir_);
     }
+    // GTA's pause menu (Start / Options, the map) stops the game and reads the pad itself: the host stands still with it and leaves GTA's controls alone
+    // (the user, 2026-10-14: "I am pressing circle and it is not exiting and instead in the background I see trevor dodging", and the sticks and keys the same).
+    // After it closes the pad stays released for the host until every button of the closing press is up, as after the plugin's own menu.
+    if (HUD::IS_PAUSE_MENU_ACTIVE()) {
+        pauseSettle_ = true;
+        return;
+    }
+    if (pauseSettle_ && readPad().buttons == 0) pauseSettle_ = false;
     if (!active_) audio_->idle(), last_.audioPosts.clear();
     last_.cameraWritten = false;
     websDrawn_ = false;
@@ -598,7 +606,7 @@ void Host::tick() {
     streamMap(p);
     const bool inside = covered(p);
     // The settings menu has the pad while it is open (main.cpp): MSM2 sees a released pad.
-    Pad pad = menuOpen ? Pad{} : readPad();
+    Pad pad = menuOpen || pauseSettle_ ? Pad{} : readPad();
     const uint32_t pressed = pad.buttons & ~intentPrev_, released = intentPrev_ & ~pad.buttons;
     intentPrev_ = pad.buttons;
     // GTA's weapon wheel over MSM2 mode, the same on the ground and in the air (claude-swap): while LB holds it open GTA
