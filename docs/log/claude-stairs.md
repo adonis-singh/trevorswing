@@ -173,3 +173,85 @@ so a single-frame snap would not show in them: the csv numbers carry that.
   a little inside the tread (the worker's up to 15 cm at a tread's middle). Side by side of all four runs: data/scratch/claude/stairs/stairs_before_after.mp4.
 - The stop in the middle of the staircase (the worker's open item): the walk up of this run ends on the landing, not on the stairs; a stop on the stairs was
   not rerun live by the lead either.
+
+# Round two (claude-stairs2, 2026-10-14)
+
+User, after playing round one's build with a PS5 pad: "Also stairs are still snappy". [run] = I ran it, [read] = I read it in code.
+Branch `claude-stairs2`. The game was held by the user's play session for the whole of this round up to the point of writing (see "Not done"),
+so everything below is offline (tse_game, 60 Hz, `data/engine/cache_host_world`, the same `tse::CollisionWorld` the plugin queries) unless it says live.
+
+## What GTA's staircases are made of [run] (tse_ray on cache_host_world)
+
+Round one's log says GTA's stairs are "real steps". That is half of it. At 285,-300 (hw1_24_0.ybn) a ray down at x = 285.3 with the host's flags
+(1) hits **tread boxes** (type 0x3e, normal up, 0.3 m treads, 0.2185 m risers: tops 49.029, 49.247, 49.467, 49.686, 49.908, 50.127, 50.343 ...); a ray with
+every flag (-1) hits, over the same place, **one slope** (type 0x40000000 = `tse::typeflag::MapStairs`, 1 << 30; material DEFAULT; normal
+(-0.19,-0.52,0.83) = 34 degrees; z 48.93 at y = -300.0 rising linearly to 52.85 at y = -293.8). The slope lies 0.016 .. 0.095 m over the tread tops at
+their noses (e.g. y = -297.0: tread 50.5618, slope 50.8246). That slope is GTA's stair proxy: invisible, there so that its peds' capsules walk up a
+staircase smoothly. The host's probe (engine/src/traversal/engine_world.cpp `kProbe = losProbe(1|2|16|128)`) is a LOS probe and skips type 1 << 30, so
+**MSM2's mover, which asks the host for the ground, followed every tread box** and the pulses round one measured (0.22 m climbs, 0.4 s standing) are
+the mover's ease against steps GTA's own ped never meets. Legion Square's steps (dt1_13_0.ybn, 188 .. 200, -949 .. -937: three 0.2 m risers,
+0.4 m treads, slope 26 degrees over 1.15 m, 0.04 .. 0.14 m over the treads) and the Mission Row PD's front steps (dt1_19_0.ybn, x 423 .. 434,
+y -970 .. -966, 1.4 m) have the same two layers (proxies.py scan: 8,522 slope hits over the 800 x 1,600 m of the city centre I scanned,
+all type 0x40000000).
+
+Consequence for round one's smoothing: it engages on three risers of one direction inside a 1.2 m window. Legion Square's whole staircase is three risers
+0.4 m apart, so the window holds three only at the middle: the smoothing is mostly off where the player starts every session (the launcher puts him
+at 195,-933, 8 m from them). [run] offline, run (stick 32767) up the steps from 3 m before them, body step per frame (z of the ped, the frames on the steps):
+round-one build +0.015 .. +0.067 (max change between frames 0.038), the stair slope for the mover +0.023 .. +0.055 (0.008).
+
+## Offline frame by frame, 285,-300 and Legion, round-one build ("base") against the mover on the stair slope ("slope") [run]
+
+`data/scratch/claude-stairs2/{battery,ab}.py`: tse_game from 3 m before / at the top, stick forward at 14000 (walk), 20000 (jog), 32767 (run), the ped's
+z on the frames with horizontal motion on the staircase; "still" = |dz| < 1.5 mm; sd = standard deviation of dz; cam step = the largest frame to frame move of the camera.
+
+| run | base: dz range, sd, still | slope: dz range, sd, still |
+|---|---|---|
+| 285 up walk | -0.001 .. +0.010, 2.8 mm, 18 | +0.006 .. +0.006, 0.1 mm, 0 |
+| 285 up jog | +0.002 .. +0.012, 1.6 mm, 0 | +0.007 .. +0.014, 2.0 mm, 0 |
+| 285 up run | +0.049 .. +0.081, 5.8 mm, 0 | +0.037 .. +0.093, 12.7 mm, 0 (the slope's own bumps: a rail post at y = -298.8, the entry) |
+| 285 down walk | -0.010 .. -0.007, 0.6 mm, 0 | -0.008 .. -0.007, 0.3 mm, 0 |
+| 285 down jog | -0.021 .. -0.011, 1.2 mm, 0 | -0.016 .. -0.009, 2.0 mm, 0 |
+| 285 down run | -0.106 .. +0.081, 41.7 mm | -0.089 .. +0.081, 40.6 mm (the numbers include the speed building up at the top and the stop at the bottom; mid-staircase dz is -0.056 .. -0.07 in both) |
+| Legion up jog | 0.000 .. +0.016, 4.2 mm, 7 | +0.004 .. +0.012, 2.2 mm, 0 |
+| Legion up run (12 frames) | +0.015 .. +0.067, 18.8 mm, change 0.038 | +0.023 .. +0.055, 9.7 mm, change 0.008 |
+
+(The walk at 285 is 0.5 m/s: with the slope the body climbs 0.0059 m a frame every frame, base standing 18 of 83.)
+In the base build the smoothing's lift swings between -0.05 and -0.19 m with each tread (it cancels the mover's pulses against box tops), i.e.
+the drawn body is only as smooth as that cancellation, and it needs the 0.25 s blend-in at the bottom (at the entry the first 4 .. 5 treads are mover
+pulses: frames 90 .. 107 of the run down, steps -0.0014, -0.0059, -0.0162 ... -0.1062, -0.0732, -0.0973).
+
+## The camera [run offline, read]
+
+- Descending from a top landing the follow camera is pulled in, in two frames, by 2.3 .. 2.9 m (285 down run: frames 113 -> 114, camera y -291.76 -> -292.37 ->
+  -294.66 with the hero at -296.6; the boom goes from 4.8 m to 2.0 m; down jog: 0.525 m in the first frame, then 0.43, 0.35, 0.29, 0.24 and 0.36 again 9
+  frames later). Cause (read from the numbers): the camera follows the hero's height down while the landing's floor stays; at frame 113 the camera
+  z is 53.19, 0.22 m over the landing (52.97) with a sphere radius of the camera's collision; the boom sweep meets the landing's floor and the ported
+  collision (CameraCollision_Query) pulls the camera in at once. It happens with and without the stair slope (base 0.613 / 2.476 m, slope 0.525 / 2.294 m).
+  It is the ported camera meeting GTA's floor lip; it is not the stairs smoothing and not a host bug I found. Live, round one saw the same
+  (camera step 0.204 -> 0.286 m on the run down).
+
+## Sprint [run offline]
+
+RT held with the stick forward on the 285 staircase: base and slope alike leave `run` for `wall_run` at frame 70 (up) / 89 (down), then jump and swing;
+at Legion's three steps the sprint stays `run` over the steps (the first wall run is 200 frames later, at a wall). MSM2's own rules, unchanged.
+
+## What changed (round two) [ours]
+
+1. `World::stairs` (traversal.h) and `StairsScope`; `tse::hostRay / hostRays / hostCapsuleCast(s) / hostConvexCasts / hostOverlap` take `stairs` and then add
+   `typeflag::MapStairs` to the probe's type mask (engine_world.cpp `probeFor`); EngineWorld and GtaWorld pass `World::stairs` through.
+2. `Ported::moverFrame` runs the mover step, and `Ported::step` the stairs smoothing's rays, inside a `StairsScope`: MSM2's mover now climbs GTA's stair slope,
+   as GTA's ped does. Nothing else sees it (camera, wall probes, targeting, rays of other states are as before: the tread boxes). Nothing under port/ changed.
+3. Round one's StairSmoother stays for staircases without a slope: its rays now see the slope (a smooth ramp, no risers), so on a staircase with one it idles.
+4. Diagnostics: ctl `stairs_trace FRAMES NAME` (main.cpp: the ped, both feet and toes, the camera and the smoother's last frame per tick into NAME_stairs.csv),
+   tse_game writes stairs.csv.
+
+## Tests
+
+- `stairs_probe_host` (needs cache_host_world): rays down the 285 staircase at 29 points with the stair slope off and on; the slope is never lower, is
+  50.8246 against 50.5618 at y = -297, normal y 0.83; rays(), sweeps() and capsuleCast() follow the flag; flat ground is the same. Mutant: MapStairs dropped from
+  the mask: 6 of 65 checks fail.
+- `stairs_climb_host`: makePorted over a box world with tread boxes plus a ramp that only `World::stairs` queries meet, 3 and 7 risers up, 7 down, at stick 0.43,
+  0.61 and 0.8; at most 3 standing frames in the climb and no step above 1.7 x the mean slope. Mutants (each rebuilt and run): the ramp never shown to the world
+  (STAIRS_NO_SLOPE=1): fails up3 walk (18 standing frames, max step 0.0155 against mean 0.006), up7 walk (7), up3 stroll (6); the StairsScope around the mover removed:
+  fails every walk and stroll case (34, 52, 51, 11, 16, 16 standing frames).
+- ctest: stairs_host, ground_host, groundexit_host, handback_host, combat_camera_host, dodge_host pass.
