@@ -57,7 +57,43 @@ ped to 30 m (the rig ignored the radius); with the rig honouring the list radius
 Mutants: the radius left at 16: fails; scaleReach removed: fails (31 m past MSM2's 30); WebStrikeRange unscaled: fails. Scaling the type-2 range was a mutant that changed nothing at 31 m
 (the line fire's type 1 target takes the unaware ped all the same), so it is not scaled.
 
-Live: see below.
+Live (below) shows the 16 m list was the limit: the reach was 14 m, now 31 m.
 
-## Live (not yet)
-The game was held by the user's play session while this was written (gtalock "held by play").
+## Live [run] (gta/harness/yank_check.py, new: a ped stands still DIST m away, Y pressed for an exact number of game frames by a pad script, states read from the per-frame csv)
+Setup note: session.py boots the game with TREVORSWING_CORE pointing at the worktree's own build, so `gta.sh reload <other tree>` does not change what the game runs; the "before" plugin (e0ddb1d58, built in a
+scratch worktree, since removed) was copied into this worktree's gta/plugin/build and reloaded; my first "before" rows were really the after build and were thrown away. Sessions: data/gta/sessions/reachB6, reachB7, reachA4,
+reachA5, reachA6, afterT1, afterT2, clip1.
+
+Reach, Legion Square (tp 195 -933), a standing skater straight ahead of the camera, tap = 5 frames, hold = 24:
+| distance | before tap | before hold | after tap | after hold |
+|---|---|---|---|---|
+| 10, 14 m | strike | swing | strike | swing |
+| 16 m | line fire 27 frames, then nothing (the ped at the list's edge) | - | - | - |
+| 17, 18, 20, 24, 28 m | none (the 31 m row struck an ambient ped, not mine) | none at 17, 24 | strike at 17, 20, 24, 28 | swing at 20, 28 |
+| 31 m | - | - | strike (web_rush_to_melee 75 frames) | swing |
+| 33, 34, 38, 44, 50, 56, 64 m | none | none | none (32: line fire 28 frames, nothing, the edge) | none |
+So today's reach was 14 m (the 16 m list), after: 31 m, about 2.2 times. Angles (from Trevor's heading; the plaza has walls and trees, so this is geometry as much as range): before 30 degrees right: 14 m ok; 45: 8 ok, 12 none;
+60: 8 and 12 none. After: 30 right: 14 ok, 16 and 18 none; 30 left: 12 and 20 ok, 28 none; 15 left: 28 ok; 15 right: 28 none; 45 right: 20 and 28 none; 60: none at 12. The rig without geometry picks 30 degrees to 31 m and 60 never.
+Beyond 32 m nothing starts: the list radius. What breaks first if raised: not tried (the next limits are MSM2's 60 m scaled range, GTA streaming ambient peds in at 50 .. 100 m).
+A ped at the 32 m edge flickers in and out of the list: the line fire starts and ends with nothing (the same "target gone" ending as test 5): seen at 16 m before, 32 m after.
+
+Task 1 live: hold 12 .. 16 frames strike, 17 jitters (before: whip; after 1 of 5 whip, 4 strikes: MSM2's 0.26667 s in real frame times 0.0165 .. 0.0169), 18 .. 24 swing: standing, armed (web_whip 113 frames then idle),
+after a jump (jump, hold 24 .. A held 30 frames), in a fall 4 m up: all the swing, before and after. NOT reproduced live: case A (no hold length 12 .. 24 gave the lines and nothing, in the before build either: the live
+window between the Local's hold and the host's old count is at most a frame) and case B (a jump or low fall ends before the line fire's question; a fall from 8 m up goes straight to the glide, so no Y reaches
+the line fire; the swing state's air start was only run offline). So of the user's note, live shows no case; the rig shows A and B; which he met is not established. What the live runs did show is the target-leaves-the-list ending
+(above), which for a ped walking away at the list's edge gives the same picture.
+
+Clip with sound (not copied to the Desktop): data/scratch/claude-yankrange/out/hold_at_27m_swing_and_throw.mp4, sheet.jpg beside it. Sheet (12 frames, 1.4 per second): Trevor standing, the ped 27 m away at the far side of the plaza;
+two lines leave his hands (frame 3), he crouches as the ped is pulled in on the web (4); the ped goes round him on the web, Trevor's arm overhead (5); the ped is thrown back out over the plaza, airborne (6, 7); Trevor settles to idle.
+The run: web_line_fire 49 frames, web_whip 184, ped dead 2.3 s, thrown to 0.7 .. 4 m of where he stood (the aim point was the ped).
+
+## Tests
+Whole `_host` ctest group, 78 targets (-j4, load 13): 66 passed; the 12 not passed are timeouts at 250 s of replay tests that do not use the web strike (air_host, airdive_host, airtrick_host, camera_host, mover_host, overledge_host, scaledledge_host,
+wallrun_root_host, attach_host, abilities_tminput_host), map_probe_host (abort, needs the map) and world_queries_host (target not built); not rerun. The 16 tests that use the changed code (webstrike, webthrow, webwhip, webshooter, enemy, ranged_target and the
+ped_world.h users) pass.
+
+## Not done / unsure
+- Case B's air swing: only offline; the live game gave no moment with the hero in the air at the question. kAirYankHeight 10 m comes from the rig (a swing from 10.5 m up ends on the ground).
+- The reach by angle in the live plaza was not separated from walls and trees.
+- The kick throw (HostSyncedThrow) is kept as the last fallback; it was never reached live or in the rig after these changes; its use is countable in the csv (a `synced_throw` after `web_line_fire`), no counter was added (main.cpp is the lead's).
+- The longer ped list costs one line-of-sight ray a ped from 16 to 32 m (GtaWorld::peds); not timed.
