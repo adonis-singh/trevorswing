@@ -1065,8 +1065,8 @@ void handle(long id, const std::vector<std::string>& a) {
         // and pitch, the plan's iterations
         const auto& t = msm2host::g_webThrowLog;
         const auto aim = msm2host::toGta(t.aim), from = msm2host::toGta(t.from), vel = msm2host::toGta(t.velocity);  // GTA's axes
-        reply(id, "ok", fmt("throws=%d person=%d aim=%.2f,%.2f,%.2f aim_hit=%d target=%d from=%.2f,%.2f,%.2f vel=%.2f,%.2f,%.2f pitch=%.2f reached=%d iters=%d residual=%.5f", t.throws,
-                            int(t.person), aim.x, aim.y, aim.z, int(t.aimHit), t.aimEntity, from.x, from.y, from.z, vel.x, vel.y, vel.z, t.pitchDeg, int(t.reached), t.aimIterations, t.aimResidualDeg));
+        reply(id, "ok", fmt("throws=%d person=%d aim=%.2f,%.2f,%.2f aim_hit=%d target=%d from=%.2f,%.2f,%.2f vel=%.2f,%.2f,%.2f pitch=%.2f reached=%d iters=%d residual=%.5f pk=%d/%d/%d/%d/%d/%d ang=%.1f vert=%.1f dist=%.1f", t.throws,
+                            int(t.person), aim.x, aim.y, aim.z, int(t.aimHit), t.aimEntity, from.x, from.y, from.z, vel.x, vel.y, vel.z, t.pitchDeg, int(t.reached), t.aimIterations, t.aimResidualDeg, msm2host::throwaim::g_pickDebug.peds, msm2host::throwaim::g_pickDebug.flagged, msm2host::throwaim::g_pickDebug.range, msm2host::throwaim::g_pickDebug.vertical, msm2host::throwaim::g_pickDebug.angle, 0, msm2host::throwaim::g_pickDebug.bestAngle, msm2host::throwaim::g_pickDebug.bestVertical, msm2host::throwaim::g_pickDebug.bestHoriz));
     } else if (c == "one_hit") {
         // one_hit [0|1]: the one-hit rule (msm2host::g_oneHit) off / on; replies the setting
         if (a.size() > 1) msm2host::g_oneHit = n(a, 1) != 0;
