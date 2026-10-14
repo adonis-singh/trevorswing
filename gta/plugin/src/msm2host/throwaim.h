@@ -26,6 +26,7 @@ namespace msm2host::throwaim {
 
 constexpr float kSkipStep = 6.0f;  // metres past the carried vehicle's near face the ray goes on from
 constexpr float kMinDistance = 15.0f, kDefaultDistance = 30.0f, kChestHeight = 1.3f, kRayLength = 250.0f;
+constexpr float kKeepFactor = 2.0f;  // the entity picked the frame before is kept within twice the angle: the camera follows the hero's turn, 3.5 degrees in a person throw [run]
 constexpr float kPickAngleDeg = 4.0f, kPickVerticalDeg = 25.0f, kPickMin = 6.0f, kPickMax = 60.0f;
 constexpr float kPersonSpeed = 29.0f, kVehicleSpeed = 84.0f;  // horizontal launch speeds, m/s [run: ped 29.2, car 84 .. 92] for the lead's flight time
 constexpr float kPersonDrag = 0.47f, kVehicleDrag = 0.0f;  // 1/s, measured live (docs/log/claude-webthrow.md round two)
@@ -50,7 +51,7 @@ inline float flightTime(float speed, float dist, float drag) {
 }
 
 // OURS: the ped or vehicle in the middle of the picture (header); `speed` and `drag` are the thing's launch (flight time for the lead). `skip`: the thing on the web; `keep`: the
-// entity picked the frame before, which stays picked when its line is not clear any more (GTA's line of sight to a ped 25 m away flickers from frame to frame [run]).
+// entity picked the frame before, which stays picked when its line is not clear any more and within twice the angle (GTA's line of sight to a ped 25 m away flickers from frame to frame [run]).
 inline bool pick(World& world, const Vec3& c, const Vec3& f, const Vec3& hero, int skip, int keep, float speed, float drag, Point* out) {
     constexpr float kPi = 3.14159265f;
     const Vec3 chest{hero.x, hero.y + kChestHeight, hero.z};
@@ -67,7 +68,7 @@ inline bool pick(World& world, const Vec3& c, const Vec3& f, const Vec3& hero, i
         const float angle = std::acos(std::fmin(std::fmax((d.x * f.x + d.z * f.z) / (lh * fh), -1.0f), 1.0f)) * 180.0f / kPi;
         const float vertical = std::fabs(std::atan2(d.y, lh) - std::atan2(f.y, fh)) * 180.0f / kPi;
         if (vertical > kPickVerticalDeg) return;
-        if (angle > kPickAngleDeg + std::atan(halfSize / lh) * 180.0f / kPi || angle >= bestAngle) return;
+        if (angle > (kPickAngleDeg + std::atan(halfSize / lh) * 180.0f / kPi) * (entity == keep ? kKeepFactor : 1.0f) || angle >= bestAngle) return;
         bestAngle = angle, bestAt = at, bestV = v, bestEntity = entity;
     };
     std::vector<WorldPed> peds;
