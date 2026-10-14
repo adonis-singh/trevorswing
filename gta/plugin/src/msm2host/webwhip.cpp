@@ -348,8 +348,8 @@ struct HostWebWhip::Impl {
     void updateAim() {
         const Vec3 hero = row(f->hero, 3);
         const Mat4 cam = f->hooks->camera();
-        aim = throwaim::point(*f->world, cam, hero, what == Target::Object ? ped : 0);
-        g_webThrowLog.aim = aim.at, g_webThrowLog.aimHit = aim.hit;
+        aim = what == Target::Object ? throwaim::point(*f->world, cam, hero, ped, throwaim::kVehicleSpeed, throwaim::kVehicleDrag) : throwaim::point(*f->world, cam, hero, ped);
+        g_webThrowLog.aim = aim.at, g_webThrowLog.aimHit = aim.hit, g_webThrowLog.aimEntity = aim.entity;
         const Vec3 d{aim.at.x - hero.x, 0.0f, aim.at.z - hero.z};
         const float l = std::sqrt(d.x * d.x + d.z * d.z);
         if (l > 1.0f) put<float>(p.b, 0x314, d.x / l), put<float>(p.b, 0x318, 0.0f), put<float>(p.b, 0x31c, d.z / l);
