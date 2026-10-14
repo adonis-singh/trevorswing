@@ -131,3 +131,12 @@ Same with joysticks/wasd, even using keyboard doesn't fix it
   BackSpace nor Escape closed the menu (his case); on the fix: B under the menu leaves the hero as he was, BackSpace closes the menu, the hero is idle after.
   Not checked: closing with the real controller's Circle (the harness's pad cannot reach GTA's menu: it is injected by the host, which now stands still).
   His game had ended (cleanly, nothing left, the lock released) by the time the fix was ready.
+
+## Verbatim (the user, 2026-10-14, fourth play session, on main e0ddb1d58)
+Dude now I can't even open the menu, the moment I press the option button it goes to menu for ONE frame and immideately goes back to the game
+
+Also stairs are still snappy
+
+Also still someones web a person and swing them around sometimes does the weird thing of attaching webs to them, not swinging them, then trevor does some claw swipe with his hands and it just pushes them back
+
+Also please increase the distance where I can web zip to others with triangle or swing them, the range is too little
