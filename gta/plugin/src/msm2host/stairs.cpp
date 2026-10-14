@@ -5,6 +5,8 @@
 
 namespace msm2host {
 
+bool g_stairsSlope = true;
+
 float StairSmoother::decay(float dt) {
     sinceStairs_ += dt;
     lift_ *= std::exp(-dt / kDecay);
