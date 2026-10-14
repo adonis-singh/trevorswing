@@ -74,6 +74,8 @@ def main() -> None:
     ap.add_argument("--cam-yaw", type=float, help="turn Trevor until the shown camera's yaw (cam_rz) is this many degrees (GTA's heading convention), within 1.5")
     ap.add_argument("--vehicle-side", type=float, default=0.0, help="metres the spawned vehicle stands to Trevor's right of straight ahead")
     ap.add_argument("--aim-car", help="MODEL/DIST/SIDE: a second vehicle, frozen, DIST metres ahead of Trevor and SIDE metres to his right: something far for the throw to aim at")
+    ap.add_argument("--aim-ped", help="DIST/SIDE[/WALK]: a standing ped DIST metres ahead of Trevor and SIDE metres to his right: something for the throw to aim at; WALK: he walks sideways toward this side (metres right of "
+                    "straight ahead) from the start instead. Its health after the run is printed (AIM PED).")
     ap.add_argument("--pre-look", default="", help="RX/SECONDS[/RY]: the right stick held this long before the first press (the camera is turned off the target first)")
     ap.add_argument("--whip-rb", type=float, default=0.6, help="WHIP: seconds into the Y hold at which RB goes down (held 0.4 s; the line fire asks at 0.83 s)")
     ap.add_argument("--sound", action="store_true", help="record the game's sound too and write combat_av.mkv (video with sound)")
@@ -173,6 +175,17 @@ def main() -> None:
         aim_car = g.parse(g.send(f"spawn_vehicle {model} {ax:.2f} {ay:.2f} {z:.2f} {(float(st['heading']) + 90) % 360:.1f}", 60))["vehicle"]
         g.send(f"native FREEZE_ENTITY_POSITION v i:{aim_car} b:1")
         print(f"aim car {aim_car} at {g.parse(g.send(f'entity {aim_car}'))['pos']}")
+    aim_ped = None
+    if a.aim_ped:
+        parts = [float(v) for v in a.aim_ped.split("/")]
+        px, py = x + fx * parts[0] - fy * parts[1], y + fy * parts[0] + fx * parts[1]
+        aim_ped = g.parse(g.send(f"spawn_ped {a.model} {px:.2f} {py:.2f} {z:.2f} {(float(st['heading']) + 180) % 360:.1f}", 60))["ped"]
+        if len(parts) > 2:
+            tx, ty = x + fx * parts[0] - fy * parts[2], y + fy * parts[0] + fx * parts[2]
+            g.send(f"native TASK_GO_STRAIGHT_TO_COORD v i:{aim_ped} f:{tx:.2f} f:{ty:.2f} f:{z:.2f} f:1.0 i:60000 f:0 f:0")
+        else:
+            g.send(f"native TASK_STAND_STILL v i:{aim_ped} i:60000")
+        print(f"aim ped {aim_ped} at {g.parse(g.send(f'entity {aim_ped}'))['pos']}")
     obj = None
     if a.object:
         # a prop through the natives (the ctl has no spawn command for one): the model's hash is GTA's joaat of its name
@@ -353,13 +366,16 @@ def main() -> None:
     for f in shots:
         f.unlink()
     print("sheet:", out / "combat_sheet.jpg")
+    if aim_ped:
+        print(f"AIM PED: health {g.send(f'native GET_ENTITY_HEALTH i i:{aim_ped}')} dead {g.send(f'native IS_PED_DEAD_OR_DYING b i:{aim_ped} b:1')} ragdoll {g.send(f'native IS_PED_RAGDOLL b i:{aim_ped}')} "
+              f"at {g.parse(g.send(f'entity {aim_ped}'))['pos']}")
     if veh:
         g.send(f"delete {veh}")  # a kept game's next session starts without the wreck
     fatal = any("fatal" in e for e in events)
     g.send("one_hit 1")
     g.send("force_variety 0")
     g.send("force_camera_clip -")
-    for e in peds + ([veh] if veh else []) + ([aim_car] if aim_car else []) + ([obj] if obj else []):
+    for e in peds + ([veh] if veh else []) + ([aim_car] if aim_car else []) + ([aim_ped] if aim_ped else []) + ([obj] if obj else []):
         g.send(f"delete {e}")
     sys.exit(1 if fatal or (not a.survive and len(dead_at) < min(len(peds), a.presses)) else 0)
 
