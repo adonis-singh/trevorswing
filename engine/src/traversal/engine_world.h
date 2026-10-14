@@ -24,21 +24,21 @@ Msm2Surface msm2Surface(const CollisionWorld& w, const char* gtaMaterial, bool e
 
 // msm2host::World's ray (map part), capsule cast and overlap answered by the engine collision world, for EngineWorld
 // and the GTA plugin's GtaWorld (the same query in both hosts). `scratch` holds the overlap's contacts between calls.
-bool hostRay(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit);
+bool hostRay(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit, bool stairs = false);
 bool hostCapsuleCast(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move,
-                     msm2host::RayHit& hit);
+                     msm2host::RayHit& hit, bool stairs = false);
 void hostOverlap(const CollisionWorld& w, msm2host::Vec3 c, float radius, std::vector<CollisionHit>& scratch,
-                 std::vector<msm2host::RayHit>& out);
+                 std::vector<msm2host::RayHit>& out, bool stairs = false);
 // The `maxHits` nearest of each (CollisionWorld's hit limit) among the primitives whose MSM2 flags meet `mask` (0: all);
 // `scratch` holds the engine hits between calls.
 void hostRays(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, uint16_t maxHits, uint16_t mask,
-              std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out);
+              std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out, bool stairs = false);
 void hostCapsuleCasts(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move,
                       uint16_t maxHits, uint16_t mask, std::vector<CollisionHit>& scratch,
-                      std::vector<msm2host::RayHit>& out);
+                      std::vector<msm2host::RayHit>& out, bool stairs = false);
 void hostConvexCasts(const CollisionWorld& w, const std::vector<msm2host::Vec3>& pts, float radius, msm2host::Vec3 move,
                      uint16_t maxHits, uint16_t mask, std::vector<CollisionHit>& scratch,
-                     std::vector<msm2host::RayHit>& out);
+                     std::vector<msm2host::RayHit>& out, bool stairs = false);
 
 class EngineWorld final : public msm2host::World {
 public:
@@ -48,29 +48,29 @@ public:
     bool ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) override;
     // A sphere sweep: the capsule cast with both ends at a, moved to b.
     bool sweep(msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::RayHit& hit) override {
-        return hostCapsuleCast(collision_, a, a, radius, b - a, hit);
+        return hostCapsuleCast(collision_, a, a, radius, b - a, hit, stairs);
     }
     bool capsuleCast(msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move, msm2host::RayHit& hit) override {
-        return hostCapsuleCast(collision_, a, b, radius, move, hit);
+        return hostCapsuleCast(collision_, a, b, radius, move, hit, stairs);
     }
     void overlap(msm2host::Vec3 c, float radius, std::vector<msm2host::RayHit>& out) override {
-        hostOverlap(collision_, c, radius, contacts_, out);
+        hostOverlap(collision_, c, radius, contacts_, out, stairs);
     }
     void rays(msm2host::Vec3 a, msm2host::Vec3 b, uint16_t maxHits, uint16_t mask,
               std::vector<msm2host::RayHit>& out) override {
-        hostRays(collision_, a, b, maxHits, mask, contacts_, out);
+        hostRays(collision_, a, b, maxHits, mask, contacts_, out, stairs);
     }
     void sweeps(msm2host::Vec3 a, msm2host::Vec3 b, float radius, uint16_t maxHits, uint16_t mask,
                 std::vector<msm2host::RayHit>& out) override {
-        hostCapsuleCasts(collision_, a, a, radius, b - a, maxHits, mask, contacts_, out);
+        hostCapsuleCasts(collision_, a, a, radius, b - a, maxHits, mask, contacts_, out, stairs);
     }
     void capsuleCasts(msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move, uint16_t maxHits,
                       uint16_t mask, std::vector<msm2host::RayHit>& out) override {
-        hostCapsuleCasts(collision_, a, b, radius, move, maxHits, mask, contacts_, out);
+        hostCapsuleCasts(collision_, a, b, radius, move, maxHits, mask, contacts_, out, stairs);
     }
     void convexCasts(const std::vector<msm2host::Vec3>& pts, float radius, msm2host::Vec3 move, uint16_t maxHits,
                      uint16_t mask, std::vector<msm2host::RayHit>& out) override {
-        hostConvexCasts(collision_, pts, radius, move, maxHits, mask, contacts_, out);
+        hostConvexCasts(collision_, pts, radius, move, maxHits, mask, contacts_, out, stairs);
     }
     msm2host::Mat4 entityTransform(int entity) override;
     void spheres(msm2host::Vec3 c, float r, std::vector<const tsvol::Record*>& out) override;

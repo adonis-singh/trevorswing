@@ -396,7 +396,7 @@ bool GtaWorld::capsuleCast(Vec3 a, Vec3 b, float radius, Vec3 move, RayHit& hit)
 
 // The map's contacts (the engine collision), then each vehicle box within `radius`.
 void GtaWorld::overlap(Vec3 c, float radius, std::vector<RayHit>& out) {
-    tse::hostOverlap(map(), c, radius, contacts_, out);
+    tse::hostOverlap(map(), c, radius, contacts_, out, stairs);
     HostMxcsr host;
     const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true, tse::typeflag::Object);
     for (size_t i = 0; i < vehRecs_.size(); ++i) {
@@ -436,9 +436,9 @@ void GtaWorld::probes(Vec3 a, Vec3 b, float grow, uint16_t maxHits, uint16_t mas
     HostMxcsr host;
     const float segLen = length(b - a);
     if (grow > 0.0f)
-        tse::hostCapsuleCasts(map(), a, a, grow, b - a, maxHits, mask, contacts_, out);
+        tse::hostCapsuleCasts(map(), a, a, grow, b - a, maxHits, mask, contacts_, out, stairs);
     else
-        tse::hostRays(map(), a, b, maxHits, mask, contacts_, out);
+        tse::hostRays(map(), a, b, maxHits, mask, contacts_, out, stairs);
     // Vehicles are props of car metal (msm2Surface).
     const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true, tse::typeflag::Object);
     const bool cars = !(mask & 0x7ff) || (car.flags & mask);
@@ -482,7 +482,7 @@ void GtaWorld::sweeps(Vec3 a, Vec3 b, float radius, uint16_t maxHits, uint16_t m
 // keeps them.
 void GtaWorld::capsuleCasts(Vec3 a, Vec3 b, float radius, Vec3 move, uint16_t maxHits, uint16_t mask,
                             std::vector<RayHit>& out) {
-    tse::hostCapsuleCasts(map(), a, b, radius, move, maxHits, mask, contacts_, out);
+    tse::hostCapsuleCasts(map(), a, b, radius, move, maxHits, mask, contacts_, out, stairs);
     HostMxcsr host;
     const tse::Msm2Surface car = tse::msm2Surface(map(), "CAR_METAL", true, tse::typeflag::Object);
     if ((mask & 0x7ff) && !(car.flags & mask)) return;
@@ -515,7 +515,7 @@ void GtaWorld::pushEntity(uint32_t entity, Vec3 pos, Vec3 normal) {
 
 void GtaWorld::convexCasts(const std::vector<Vec3>& pts, float radius, Vec3 move, uint16_t maxHits, uint16_t mask,
                            std::vector<RayHit>& out) {
-    tse::hostConvexCasts(map(), pts, radius, move, maxHits, mask, contacts_, out);
+    tse::hostConvexCasts(map(), pts, radius, move, maxHits, mask, contacts_, out, stairs);
 }
 
 Mat4 GtaWorld::entityTransform(int entity) {

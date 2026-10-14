@@ -403,6 +403,15 @@ Vec3 gta(msm2host::Vec3 m) {
 }
 msm2host::Vec3 msm2(Vec3 g) { return msm2host::toMsm2({g.x, g.y, g.z}); }
 
+// [ours] GTA's ped collision also meets the stair slopes (type MapStairs): a ramp over each staircase's treads that peds walk up
+// smoothly, which the shape tests above do not see. The hero's mover and the stairs smoothing query with `stairs` (World::stairs),
+// so MSM2's mover climbs the ramp where it would otherwise follow every tread (docs/log/claude-stairs.md round two).
+Probe probeFor(bool stairs) {
+    Probe p = kProbe;
+    if (stairs) p.typeMask |= typeflag::MapStairs;
+    return p;
+}
+
 // GtaWorld reports the entity for object hits (GTA instantiates props as objects) and 0 for map buildings; the MSM2
 // surface of the primitive.
 msm2host::RayHit hostHit(const CollisionWorld& w, const CollisionHit& h, float dist) {
@@ -420,8 +429,8 @@ msm2host::RayHit hostHit(const CollisionWorld& w, const CollisionHit& h, float d
 // any common bit; mask 0 skips the test). Every surface has a flag in 0x7ff, so 0x7ff keeps every one too.
 struct MaskedProbe {
     std::function<bool(uint32_t, int32_t, uint32_t)> accept;
-    Probe probe = kProbe;
-    MaskedProbe(const CollisionWorld& w, uint16_t mask) {
+    Probe probe;
+    MaskedProbe(const CollisionWorld& w, uint16_t mask, bool stairs) : probe(probeFor(stairs)) {
         const uint16_t m = mask & 0x7ff;
         if (!m || m == 0x7ff) return;
         accept = [&w, m](uint32_t t, int32_t e, uint32_t f) { return (msm2Surface(w, t, e >= 0, f).flags & m) != 0; };
@@ -446,33 +455,33 @@ void EngineWorld::spheres(msm2host::Vec3 c, float r, std::vector<const tsvol::Re
 
 bool EngineWorld::rayGta(Vec3 a, Vec3 b, CollisionHit& hit) const { return collision_.segment(a, b, kProbe, hit); }
 
-bool EngineWorld::ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) { return hostRay(collision_, a, b, hit); }
+bool EngineWorld::ray(msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) { return hostRay(collision_, a, b, hit, stairs); }
 
-bool hostRay(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit) {
+bool hostRay(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, msm2host::RayHit& hit, bool stairs) {
     CollisionHit h;
-    if (!w.segment(gta(a), gta(b), kProbe, h)) return false;
+    if (!w.segment(gta(a), gta(b), probeFor(stairs), h)) return false;
     hit = hostHit(w, h, h.t * msm2host::length(b - a));
     return true;
 }
 
 bool hostCapsuleCast(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move,
-                     msm2host::RayHit& hit) {
+                     msm2host::RayHit& hit, bool stairs) {
     CollisionHit h;
-    if (!w.capsule(gta(a), gta(b), radius, gta(move), kProbe, h)) return false;
+    if (!w.capsule(gta(a), gta(b), radius, gta(move), probeFor(stairs), h)) return false;
     hit = hostHit(w, h, h.t * msm2host::length(move));
     return true;
 }
 
 void hostOverlap(const CollisionWorld& w, msm2host::Vec3 c, float radius, std::vector<CollisionHit>& scratch,
-                 std::vector<msm2host::RayHit>& out) {
-    w.overlap(gta(c), radius, kProbe, scratch);
+                 std::vector<msm2host::RayHit>& out, bool stairs) {
+    w.overlap(gta(c), radius, probeFor(stairs), scratch);
     out.clear();
     for (const CollisionHit& h : scratch) out.push_back(hostHit(w, h, h.t));
 }
 
 void hostRays(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, uint16_t maxHits, uint16_t mask,
-              std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out) {
-    const MaskedProbe mp(w, mask);
+              std::vector<CollisionHit>& scratch, std::vector<msm2host::RayHit>& out, bool stairs) {
+    const MaskedProbe mp(w, mask, stairs);
     w.segment(gta(a), gta(b), mp.probe, maxHits, scratch);
     out.clear();
     for (const CollisionHit& h : scratch) out.push_back(hostHit(w, h, h.t * msm2host::length(b - a)));
@@ -480,8 +489,8 @@ void hostRays(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, uint1
 
 void hostCapsuleCasts(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 b, float radius, msm2host::Vec3 move,
                       uint16_t maxHits, uint16_t mask, std::vector<CollisionHit>& scratch,
-                      std::vector<msm2host::RayHit>& out) {
-    const MaskedProbe mp(w, mask);
+                      std::vector<msm2host::RayHit>& out, bool stairs) {
+    const MaskedProbe mp(w, mask, stairs);
     w.capsule(gta(a), gta(b), radius, gta(move), mp.probe, maxHits, scratch);
     out.clear();
     for (const CollisionHit& h : scratch) out.push_back(hostHit(w, h, h.t * msm2host::length(move)));
@@ -489,10 +498,10 @@ void hostCapsuleCasts(const CollisionWorld& w, msm2host::Vec3 a, msm2host::Vec3 
 
 void hostConvexCasts(const CollisionWorld& w, const std::vector<msm2host::Vec3>& pts, float radius, msm2host::Vec3 move,
                      uint16_t maxHits, uint16_t mask, std::vector<CollisionHit>& scratch,
-                     std::vector<msm2host::RayHit>& out) {
+                     std::vector<msm2host::RayHit>& out, bool stairs) {
     std::vector<Vec3> g;
     for (const msm2host::Vec3& p : pts) g.push_back(gta(p));
-    const MaskedProbe mp(w, mask);
+    const MaskedProbe mp(w, mask, stairs);
     w.convex(g.data(), int(g.size()), radius, gta(move), mp.probe, maxHits, scratch);
     out.clear();
     for (const CollisionHit& h : scratch) out.push_back(hostHit(w, h, h.t * msm2host::length(move)));

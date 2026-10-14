@@ -1076,7 +1076,10 @@ public:
         }
         setActorPos(pos_);
         // [ours] stairs.h: the body and the camera see the hero at the smoothed height on stairs; the mover keeps its own.
-        stairs_.frame({dt, pos_, move_ == Move::Ground && moverFull().mode == 0 && moverFull().ground.found != 0}, *world_);
+        {
+            const StairsScope onStairs(*world_);
+            stairs_.frame({dt, pos_, move_ == Move::Ground && moverFull().mode == 0 && moverFull().ground.found != 0}, *world_);
+        }
         shown_ = xf_;
         shown_.r[3].y += stairs_.lift();
         cameraFrame(dt, shown_);
@@ -1953,6 +1956,7 @@ private:
         } else {
             surfaces_.frame(*world_, m.position, moverDt_);
             hostMover_.actor = xf_;
+            const StairsScope onStairs(*world_);  // [ours] the mover climbs GTA's stair slopes, not every tread
             hostMover_.step(moverDt_);
             carry_ = m.groundOffset + m.groundLift;
             if (move_ != Move::Ground) std::memcpy(mover_ + 0x680, &forward_, 12);
