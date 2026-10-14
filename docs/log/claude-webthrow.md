@@ -214,3 +214,68 @@ out the car's forearm is 98 deg off in the spin live (with it 26.7). The rig's v
   finding: in the throw the clip's web end goes round his left to behind him and whips forward along his left, while our circle brings the thing forward on his
   right. Round three.
 - Not built, to remember: a ped under the screen's centre is no aim point (World::ray has no peds); a person does not reach an aim beyond about 40 m.
+
+# Round three (claude-webthrow3, 2026-10-14): the arm through the spin and the throw (not fixed), a person or vehicle in the picture's middle is an aim (built)
+
+Branch claude-webthrow3 on main 476f2e457. Tags: [run] ran, [read] read in code, [ours] our rule. No port changed. Files: gta/plugin/src/msm2host/throwaim.h, webwhip.{h,cpp}, main.cpp (ctl web_throw: `target=`),
+tests/host/webthrow_host.cpp, gta/harness/combat_check.py (`--aim-ped DIST/SIDE[/WALK]`).
+
+## Task 1. The arm: what was measured, what was tried, what is NOT done
+(a) Why round two's offline and live arm numbers disagreed [run]: webthrow_host's "forearm" was shoulder -> igLoc_RT_Hand_Center; that locator is not in the pose (the rig gave a zero vector, the hand stuck at
+bearing 0.8 / -178) and its hero frame sat 1.0 m (kPedOrigin) above MSM2's feet-origin frame while the thing was in the feet frame. Now the probe (WEBTHROW_FOREARM, WEBTHROW_FRAMES, WEBTHROW_LOCAL) uses the pose's joints RT_loarm -> RT_wrist
+in the feet frame and the ped's pelvis; offline against live, mean / max deg: spin ped 34.7 / 48.2 against 28.6 / 53.5 (live, this round's baseline), car 21.9 / 43.6 against 26.8 / 46.5; throw ped 64.4 / 107 against 67.9 / 117,
+car 60.2 / 105.6 against 57.0 / 98.4. The rig and the game now agree within about 10 degrees.
+(b) What the clip does [run, offline per frame]: **in the throw the clip's own forearm is 90 degrees (mean, max 129) off the line to its own web end** (igLoc_RT_webEnd, where MSM2's weapon sits); in the spin it is 32 / 46. In the
+last 30 frames before the release the clip's right arm is raised straight overhead (wrist 2.0 .. 2.5 m over his feet, forearm vertical) and the web end circles below it at 2 m, from the front round the left to behind him
+(local bearing 9 -> -168 deg in 32 frames) and whips forward along the left (-168 -> -72 at the release, 20 deg a frame). So the forearm-to-line target (mean < 25, max < 60) cannot be met by the thing's path at all in the
+throw: the thing on the web end gives the clip's own 90 / 129 (round two's follow-the-web-end result, 87.6 live, was this, not a path error); the thing along the forearm would be above his head. Only the arm can change.
+(c) Arm IK, tried [run]: `SET_IK_TARGET(hero, 4, 0, 0, T, 0, 100, 100)` every frame, T 25 m along shoulder -> thing (docs/anim.md 7.2). It does turn the right arm in the picture (screenshot idle with and without it; in the throw
+sheets the right arm reaches out toward the line with a bent elbow), but: GET_PED_BONE_COORDS does not include the IK (idle: the hand bone moved 0.002 m with the target 25 m away while the screenshot shows the arm moved), so
+the live forearm numbers and the web's near end (made from the hand bone + locator, host.cpp handLocators) stay on the CLIP's hand: in the sheets of the throw the web starts overhead at the animated hand while the IK'd fist is
+out to the side, the web detached from the hand. Both hands hold a web in the throw (two lines), so an IK on one arm is half of it. Measured with it on: identical numbers to off (ped 27.9 / 45.1 spin, 67.3 / 116 throw;
+car 26.1 / 46.3, 56.3 / 98.5), as expected since the bones are blind to it. Removed (commits ef... "the arm IK removed"). Making it work would need the IK'd hand's place for the rope's near end (not readable)
+and both arms; not attempted.
+(d) Nothing was changed for the arm. Live baseline of this round (main, plaza, camera 320, [run, throw_check.py], forearm-to-line mean / max deg):
+| | spin | throw (last 37 rows) | facing step max deg/row | miss |
+|---|---|---|---|---|
+| person, camera still | 28.6 / 53.5 | 67.9 / 117.1 | 15.2 | 0.50 m |
+| person, camera turning (rx 1.0 for 1 s) | 27.2 / 45.1 | 67.0 / 114.9 | 19.6 | 0.55 m |
+| car, camera still | 26.8 / 46.5 | 57.0 / 98.4 | 17.9 | 0.73 m |
+| car, camera turning | 26.8 / 46.4 | 52.9 / 90.7 | 17.9 | 11.2 m (met something: same before the rule change) |
+The facing step exceeds the brief's 18 degrees once (19.6, camera turning); the thing's bearing step offline is 13.9 deg/frame (the spin's rate). Targets for the arm are NOT met (forearm to line: throw 53 .. 68 mean).
+Ideas not tried: arm IK with the rope near end moved to a modelled IK hand and both arms; moving the thing to the web end's side only for the last 12 frames of the whip (rate limited: it would lag the hand; the car would pass
+Trevor's left side at 84 m/s); a different throw clip.
+
+## Task 2. A person or vehicle in the middle of the picture is an aim [ours] (throwaim.h pick)
+Rule as built: among World::peds (not the carried one, not dead, not ragdoll, line clear) and the vehicle volumes of World::gather (not the carried one, line clear by World::ray to the box centre), 6 .. 60 m from the hero
+horizontally, the one with the smallest HORIZONTAL angle between the camera's heading and the direction from the camera to him, within 4 degrees (+ atan(box radius / distance) for a vehicle), and inside the picture vertically (the
+elevation within 25 degrees of the camera's pitch), is the aim point: a person's chest (feet + 1.3), a vehicle's box centre, led by its horizontal velocity times the flight time (flight time over the distance with the
+thing's launch speed and drag: person 29 m/s, drag 0.47; vehicle 84 m/s, 0; two passes). It wins over the ray's hit unless that hit is nearer; otherwise the plain rule.
+Why 4 degrees: a standing person at 25 m is 1.8 / 25 = 4.1 degrees tall: the centre line is on him or within a body's height of him. Why not the 3D angle the brief names [run]: the camera looks 10 .. 13 degrees down in
+these runs, the centre ray lands on the street about 9 m ahead of the camera, and a person standing 25 m away is 12 degrees above the centre of the picture: a strict 3D angle of 4 degrees picked nobody (first live run: target 0).
+Two live findings built in: (1) GTA's line of sight to a ped 25 m out flickers from frame to frame (the pick was there for frames and gone at the release): the entity picked the frame before is kept when its line fails
+and within twice the angle; (2) the camera follows the hero's turn, 3.5 degrees in a person throw (yaw -40.4 -> -36.9 between the press and the release), so a ped 2 degrees off at the press was 5.5 off at the release: same keep.
+Tests (webthrow_host, 225 + the new ones, PASS): 22 pick checks (ped on the centre / 1 m off / 4 m off, walls at 40 and 20 m, dead / ragdoll / unseen, 5 m and 70 m, the carried one, two peds in both orders, a walking ped
+led (3.35 m for 3 m/s, expected 3.35), a vehicle's lead, vehicle on the centre, vehicle behind a wall, a camera 13 and 35 degrees down, the keep cases) and two full throws (a person and a car at a person 25 m ahead, 1 m off the centre:
+the flight passes his chest at 0.02 / 0.04 m; the plain point would be 5.1 m from it). Hand mutants (each built, run, restored): pick never used 11 FAIL; no lead 3; angle 4 -> 10 degrees 1; ray wins always 1; dead / ragdoll /
+unseen allowed 1; carried one not skipped 1; last-found instead of nearest 1 (needed the second listing order); no line test for vehicles 1 (needed the wall at 12 m); no vertical limit 1; keep ignored (ped / vehicle) 1 each;
+twice the angle removed 1. webwhip_host, webstrike_host, enemy_host not rerun this round (nothing they use changed beyond throwaim.h's signature default arguments).
+Live [run, plaza, camera yaw 320, throw_check.py + combat_check --aim-ped; the aim ped 25 m ahead along the camera's centre line, 1 m right unless said]:
+| case | aim | miss to the aim point (3D) | the ped |
+|---|---|---|---|
+| car (blista 7 m), standing ped | the ped (target = his handle), 24.3 m | 0.94 m (0.98 in the clip run, 28 m) | hit, dead, thrown to 30 m beyond |
+| car, ped walking across the centre line at 1.7 m/s (3 m right -> 9 m left) | the ped, led | 0.33 m (0.53 in an earlier run) | hit, dead, thrown |
+| person at a standing ped | the ped | 0.41 m, lands 0.5 m from him | hit (health 200 -> 184) |
+| person, other peds about (ambient) | an ambient walking ped nearer the centre line than my aim ped | 0.54 m | that ped hit: nearest approach 0.25 m, he stopped at 0.3 m/s |
+A standing ped with a walking-away (right) target did not move (an obstacle 2.7 m on: discarded). Plain cases with nothing in the middle are unchanged: person 0.50 .. 0.55 m, car 0.21 .. 0.73 m (default point).
+Contact sheets looked at (data/scratch/claude-webthrow3/out/sheet_car.jpg, car_arrival.jpg, sheet_person.jpg): the car clip: Trevor stands, fires, the car is lifted on two webs, goes round him with the arms overhead, leaves
+along the aim; in car_arrival.jpg (rows +8 .. +32 after the release) the car flies down the plaza to a small figure standing at the far opening (about 28 m), tumbles at him, and the figure is gone; Trevor ends upright after a
+crouch. The person clip: the standing figure is visible at the top centre of the plaza in the first tiles; the ped is thrown up the plaza at him, and he is flattened; Trevor stands again.
+Clips with sound (data/scratch/claude-webthrow3/out/, not copied to the Desktop): web_throw_car_hits_person_av.mp4 (9.9 s), web_throw_person_hits_person_av.mp4 (8.0 s), both trimmed to start 1.5 s before the Y press.
+The target in both is small at the far end of the picture (25 .. 28 m); the car crosses the distance in 0.3 s.
+
+## Not done / unsure
+- The arm (Task 1): targets not met, nothing changed; see (b) and (c). The hand that holds the line, in the clip, is overhead in the throw's wind-up.
+- The pick is horizontal + inside the picture, not the 3D 4 degrees of the brief (reason above). In a crowd the nearest to the centre line wins, which can be an ambient ped, not the one meant.
+- The person-throw landing is 0.5 .. 1.7 m short of the point (the ragdoll drag is a fit). The car-turn case's 11 m miss (something in the way) is the same as before.
+- Not tried by hand: the user's pad. kPickAngleDeg / kKeepFactor are the numbers to change if it picks too much or too little.
