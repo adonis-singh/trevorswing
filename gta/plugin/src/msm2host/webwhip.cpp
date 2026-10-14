@@ -39,7 +39,6 @@ struct AtMsg {
 namespace msm2host {
 
 WebThrowLog g_webThrowLog;
-int g_webThrowRule = 1;
 
 namespace st = msm2::state;
 
@@ -351,9 +350,9 @@ struct HostWebWhip::Impl {
         const Mat4 cam = f->hooks->camera();
         aim = throwaim::point(*f->world, cam, hero, what == Target::Object ? ped : 0);
         g_webThrowLog.aim = aim.at, g_webThrowLog.aimHit = aim.hit;
-        const Vec3 d = g_webThrowRule ? Vec3{aim.at.x - hero.x, 0.0f, aim.at.z - hero.z} : Vec3{cam.r[2].x, 0.0f, cam.r[2].z};
+        const Vec3 d{aim.at.x - hero.x, 0.0f, aim.at.z - hero.z};
         const float l = std::sqrt(d.x * d.x + d.z * d.z);
-        if (l > 1.0f || (!g_webThrowRule && l > 1e-4f)) put<float>(p.b, 0x314, d.x / l), put<float>(p.b, 0x318, 0.0f), put<float>(p.b, 0x31c, d.z / l);
+        if (l > 1.0f) put<float>(p.b, 0x314, d.x / l), put<float>(p.b, 0x318, 0.0f), put<float>(p.b, 0x31c, d.z / l);
     }
     // The throw vector's heading (+0x314, +0x31c), the hero's facing without one.
     Vec3 throwDir() const {
@@ -381,7 +380,7 @@ struct HostWebWhip::Impl {
     // the spin (3) his facing is the thing's bearing less the web end's bearing in his own frame (smoothed, eased in), which puts the web end, the hand that holds the line,
     // on the thing's bearing: the body turns with the circle. The throw (4) is the Local's own turn to the aim.
     void faceTarget(bool released) {
-        if (!g_whipFaceTarget || what == Target::Weapon || released || carry.stage == WhipCarry::Stage::None || carry.stage == WhipCarry::Stage::Thrown) return;
+        if (what == Target::Weapon || released || carry.stage == WhipCarry::Stage::None || carry.stage == WhipCarry::Stage::Thrown) return;
         const uint8_t phase = p.b[0x2fc];
         if (phase >= 4) {
             relWeight = 0.0f;
@@ -416,11 +415,9 @@ struct HostWebWhip::Impl {
             // OURS (throwaim.h): from the place it leaves from to the aim point, horizontally; the pitch reaches it at the launch speed.
             Vec3 dir = throwDir();
             float dist = 0.0f, rise = 0.0f;
-            if (g_webThrowRule) {
-                const Vec3 to{aim.at.x - carry.pos.x, 0.0f, aim.at.z - carry.pos.z};
-                const float l = std::sqrt(to.x * to.x + to.z * to.z);
-                if (l > 1.0f) dir = to * (1.0f / l), dist = l, rise = aim.at.y - carry.pos.y;
-            }
+            const Vec3 to{aim.at.x - carry.pos.x, 0.0f, aim.at.z - carry.pos.z};
+            const float l = std::sqrt(to.x * to.x + to.z * to.z);
+            if (l > 1.0f) dir = to * (1.0f / l), dist = l, rise = aim.at.y - carry.pos.y;
             carry.stage = WhipCarry::Stage::Thrown;
             tr.releaseFrame = tr.frames;
             WebThrowLog& log = g_webThrowLog;
@@ -449,7 +446,7 @@ struct HostWebWhip::Impl {
         in.clipPhase = duration > 0.0f ? clock / duration : 0.0f;
         if (in.phase >= 4 && rate > 1e-4f) in.releaseIn = (ld<float>(p.b, 0x348) - clock) / rate;  // the Local's own remain / rate (0x12a3070)
         in.aim = throwDir();
-        if (g_webThrowRule) in.aimPoint = aim.at, in.hasAimPoint = true;
+        in.aimPoint = aim.at, in.hasAimPoint = true;
         Mat4 end{};
         if (const auto loc = f->anim->posedLocator(msm2::assets::NameHash("igLoc_RT_webEnd"))) {
             end = msm2::Mul(*loc, f->hero);

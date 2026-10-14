@@ -45,6 +45,7 @@
 #include "swing_anim_graph.h"
 #include "traversal.h"
 #include "webwhip.h"
+#include "throwaim.h"
 #include "whipcarry.h"
 #include "whipweapon.h"
 
@@ -497,12 +498,19 @@ ThrowRun webThrow(GraphSwingAnim& swing, const WebWhipPerk& perk, FakeWorld& wor
 
 float hlen(const Vec3& v) { return std::sqrt(v.x * v.x + v.z * v.z); }
 
+// The horizontal heading (unit) from `from` (the hero at the origin) to the aim point throwaim.h gives in these tests: 30 m ahead along `aim`.
+Vec3 aimHeading(const Vec3& from, const Vec3& aim) {
+    const Vec3 d{aim.x * throwaim::kDefaultDistance - from.x, 0.0f, aim.z * throwaim::kDefaultDistance - from.z};
+    return d * (1.0f / hlen(d));
+}
+
 // The user's notes on the web throw (2026-10-13, clip 06): "a clean round motion around him and then throw (theres jitter)". The carried target's path from the hit test
 // to the release (r.t.carryPos, the hero fixed at the origin): once the pull is over (stage Carry) a circle of constant radius and height; its bearing advances in one
-// sense only and by small steps (no reversal, no jump); it starts where the pull ended; and its last place is where the circle's tangent is the aim, so the target leaves
-// along it. Prints the numbers.
+// sense only and by small steps (no reversal, no jump); it starts where the pull ended; and its last place is where the circle's tangent is the heading to the aim point
+// (OURS, throwaim.h: the camera's centre ray finds nothing in this world, so the point 30 m ahead along `aim` at chest height), so the target leaves along it. Prints the numbers.
 void circleChecks(const ThrowRun& r, const std::string& n, const Vec3& aim) {
     float rMin = 1e9f, rMax = 0.0f, yMin = 1e9f, yMax = -1e9f, stepMax = 0.0f, worstBack = 0.0f, gap = 0.0f, lastAz = 0.0f;
+    Vec3 lastC{};
     int carry = 0, back = 0;
     bool havePrev = false;
     float prevAz = 0.0f;
@@ -520,13 +528,14 @@ void circleChecks(const ThrowRun& r, const std::string& n, const Vec3& aim) {
             stepMax = std::max(stepMax, std::fabs(step));
             if (step < -1e-4f) ++back, worstBack = std::min(worstBack, step);
         }
-        havePrev = true, prevAz = az, lastAz = az;
+        havePrev = true, prevAz = az, lastAz = az, lastC = c;
         rMin = std::min(rMin, hlen(c)), rMax = std::max(rMax, hlen(c)), yMin = std::min(yMin, c.y), yMax = std::max(yMax, c.y);
         ++carry;
     }
     // The circle's tangent at the last place, in its sense (computed here, not by WhipCarry): the direction the target is going in as it is let go.
     const Vec3 tangent{WhipCarry::kSense * std::cos(lastAz), 0.0f, -WhipCarry::kSense * std::sin(lastAz)};
-    const float off = std::acos(std::fmin(std::fmax(tangent.x * aim.x + tangent.z * aim.z, -1.0f), 1.0f));
+    const Vec3 toAim = aimHeading(lastC, aim);
+    const float off = std::acos(std::fmin(std::fmax(tangent.x * toAim.x + tangent.z * toAim.z, -1.0f), 1.0f));
     std::printf("  the circle: %d frames, radius %.4f .. %.4f m, height %.4f .. %.4f m, the bearing's largest step %.3f rad, %d step(s) against the sense (worst %.4f), the first place %.2f m from the "
                 "pull's last, the circle's tangent at the last place %.3f rad off the aim; lift to release %d frames\n",
                 carry, rMin, rMax, yMin, yMax, stepMax, back, worstBack, gap, off, r.t.releaseFrame - r.t.weaponFrame);
@@ -575,7 +584,12 @@ void vehicleThrow(GraphSwingAnim& swing, const WebWhipPerk& perk, const char* na
                 kinetic, spins, want, rel.release);
     check(near(speed, WhipCarry::kThrowSpeed * kinetic, 1e-2f), n + ": the throw speed is the base speed times the kinetic multiplier");
     check(kinetic >= perk.spins[std::min<size_t>(spins ? spins - 1 : 0, perk.spins.size() - 1)][2] - 1e-4f && kinetic <= want + 1e-4f, n + ": the kinetic multiplier lies between the entries of the spins before and done");
-    check(w.thrown.x > 0.98f * hlen(w.thrown) && w.thrown.y > 0.0f, n + ": thrown along the aim, upward");
+    {
+        const Vec3 want = aimHeading(r.t.carryPos[size_t(r.t.releaseFrame - 1)], hooks.lastAim);
+        const float off = std::acos(std::fmin(std::fmax((w.thrown.x * want.x + w.thrown.z * want.z) / hlen(w.thrown), -1.0f), 1.0f)) * 57.29578f;
+        std::printf("  thrown %.2f degrees off the heading from its release place to the aim point\n", off);
+        check(off < 1.5f, n + ": thrown from its release place toward the aim point (within 1.5 degrees)");
+    }
     // The carry: from the hit test to the release the vehicle keeps its near side kClear from the hero and its underside over his feet, at the web end's bearing.
     float nearest = 1e9f, lowest = 1e9f, turnMax = 0.0f;
     int carryFrames = 0;
@@ -852,7 +866,10 @@ int main(int argc, char** argv) {
                         guests.carryDir.y, guests.carryDir.z, r.t.weaponFrame, r.t.releaseFrame);
             check(guests.carryClasses == std::vector<uint32_t>({0x39908058, 0x74e2cb33, 0x5f20b9f2}), "the ped is told the hero's yank, spin and throw classes in order");
             check(guests.carryThrows == 1 && guests.carryAborts == 0 && guests.strikes == 0 && guests.holds == 0, "one throw, the final blow; none of the whip's calls");
-            check(near(guests.carryDir.x, 1.0f, 1e-4f), "thrown along the aim");
+            {
+                const Vec3 want = aimHeading(r.t.carryPos[size_t(r.t.releaseFrame - 1)], hooks.lastAim);
+                check(guests.carryDist > 20.0f && near(guests.carryDir.x, want.x, 2e-3f) && near(guests.carryDir.z, want.z, 2e-3f), "thrown from its release place toward the aim point (within 0.002 of its heading)");
+            }
             check(int(guests.carryPlaces.size()) == r.t.releaseFrame - r.t.weaponFrame, "placed every frame from the hit test to the release");
             check(r.t.words[size_t(r.first(4))].spins == perk.spin.maxSpins, "the button held: MaxSpins loops");
             // Where the web holds it: the web end itself (the bot host puts the ped's pelvis there), the forward toward the hero; with it the hero's clip phase, which

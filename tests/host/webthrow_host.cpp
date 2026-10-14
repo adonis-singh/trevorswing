@@ -508,7 +508,6 @@ int main(int argc, char** argv) {
         return 2;
     }
     GameMxcsr game;
-    if (std::getenv("WEBTHROW_NOFACE")) g_whipFaceTarget = false;  // round two C: the rig without faceTarget
     const auto show = [](const char* what, const Result& r, const FloorWorld& w) {
         std::printf("      %s: %s\n        web_whip %d frames, a held rope in %d of them (first in frame %d, most %d at once, far end within %.2f m of the target), held at the end %d; "
                     "ped hits %d, taken %d, released %d (ragdoll %d); vehicle taken %d, moved %d, thrown %d, dropped %d\n",
@@ -1363,7 +1362,6 @@ int main(int argc, char** argv) {
         }
     }
     if (std::getenv("WEBTHROW_FOREARM")) {  // the arm against the line it holds, by phase: forearm (shoulder to hand) against hand to thing, and the thing's bearing against the web end's
-        g_whipFollowEnd = std::getenv("WEBTHROW_FOLLOW") != nullptr;
         for (int kind = 0; kind < 2; ++kind) {
             FloorWorld w;
             (kind ? w.hasVehicle : w.hasPed) = true;
@@ -1389,10 +1387,9 @@ int main(int argc, char** argv) {
                 ++acc->n, acc->sum += f, acc->worst = std::fmax(acc->worst, f), acc->bsum += b, acc->bworst = std::fmax(acc->bworst, b);
             }
             std::printf("  FOREARM %s%s: spin %d frames forearm-to-line mean %.1f max %.1f, thing-to-web-end bearing mean %.1f max %.1f; throw %d frames forearm-to-line mean %.1f max %.1f, bearing mean %.1f max %.1f; "
-                        "the hero's facing steps at most %.1f deg a frame, the thing's bearing %.1f\n", kind ? "vehicle" : "ped", g_whipFollowEnd ? " (follows the web end in the throw)" : "", spin.n, spin.sum / std::max(spin.n, 1), spin.worst,
+                        "the hero's facing steps at most %.1f deg a frame, the thing's bearing %.1f\n", kind ? "vehicle" : "ped", "", spin.n, spin.sum / std::max(spin.n, 1), spin.worst,
                         spin.bsum / std::max(spin.n, 1), spin.bworst, thr.n, thr.sum / std::max(thr.n, 1), thr.worst, thr.bsum / std::max(thr.n, 1), thr.bworst, stepMax, thingStep);
         }
-        g_whipFollowEnd = false;
     }
     if (std::getenv("WEBTHROW_ARM")) {  // the arm against the carried thing, per frame (a measurement)
         for (int kind = 0; kind < 2; ++kind) {

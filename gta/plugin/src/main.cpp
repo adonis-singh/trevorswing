@@ -32,7 +32,6 @@
 #include "msm2host/settings.h"
 #include "msm2host/webshooter.h"
 #include "msm2host/webwhip.h"
-#include "msm2host/whipcarry.h"
 #include "native_table.h"
 #include "natives.h"
 
@@ -1062,14 +1061,11 @@ void handle(long id, const std::vector<std::string>& a) {
         // the web now and the vehicles thrown so far
         reply(id, "ok", fmt("carried=%d throws=%d", g_host.cross().carried(), g_host.cross().throws));
     } else if (c == "web_throw") {
-        // web_throw [rule]: HARNESS ONLY, the web throw's aim rule (msm2host::g_webThrowRule: 0 the camera's heading, 1 the aim point) set if given; replies the rule and the
-        // last throw (msm2host::g_webThrowLog): its count, the aim point, whether the ray found it, where it left from, its launch velocity and pitch, the plan's iterations
+        // web_throw: HARNESS ONLY, replies the last web throw (msm2host::g_webThrowLog): its count, the aim point, whether the ray found it, where it left from, its launch velocity
+        // and pitch, the plan's iterations
         const auto& t = msm2host::g_webThrowLog;
-        if (a.size() > 1) msm2host::g_webThrowRule = n(a, 1);
-        if (a.size() > 2) msm2host::g_whipFollowEnd = n(a, 2) != 0;
-        if (a.size() > 3) msm2host::g_whipFaceTarget = n(a, 3) != 0;
         const auto aim = msm2host::toGta(t.aim), from = msm2host::toGta(t.from), vel = msm2host::toGta(t.velocity);  // GTA's axes
-        reply(id, "ok", fmt("rule=%d throws=%d person=%d aim=%.2f,%.2f,%.2f aim_hit=%d from=%.2f,%.2f,%.2f vel=%.2f,%.2f,%.2f pitch=%.2f reached=%d iters=%d residual=%.5f", msm2host::g_webThrowRule, t.throws,
+        reply(id, "ok", fmt("throws=%d person=%d aim=%.2f,%.2f,%.2f aim_hit=%d from=%.2f,%.2f,%.2f vel=%.2f,%.2f,%.2f pitch=%.2f reached=%d iters=%d residual=%.5f", t.throws,
                             int(t.person), aim.x, aim.y, aim.z, int(t.aimHit), from.x, from.y, from.z, vel.x, vel.y, vel.z, t.pitchDeg, int(t.reached), t.aimIterations, t.aimResidualDeg));
     } else if (c == "one_hit") {
         // one_hit [0|1]: the one-hit rule (msm2host::g_oneHit) off / on; replies the setting
