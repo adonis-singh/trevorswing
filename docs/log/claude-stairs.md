@@ -199,6 +199,9 @@ Consequence for round one's smoothing: it engages on three risers of one directi
 at 195,-933, 8 m from them). [run] offline, run (stick 32767) up the steps from 3 m before them, body step per frame (z of the ped, the frames on the steps):
 round-one build +0.015 .. +0.067 (max change between frames 0.038), the stair slope for the mover +0.023 .. +0.055 (0.008).
 
+[run] The smoothing at Legion's steps, round-one build, from stairs.csv: the run over them (207 frames near the steps, 12 on them) reaches blend 0.267 and a lift of at
+most 0.044 m: the smoothing is off over almost all of it; the jog reaches blend 1.0 only on the last riser (the three-riser rule needs all three inside the window).
+
 ## Offline frame by frame, 285,-300 and Legion, round-one build ("base") against the mover on the stair slope ("slope") [run]
 
 `data/scratch/claude-stairs2/{battery,ab}.py`: tse_game from 3 m before / at the top, stick forward at 14000 (walk), 20000 (jog), 32767 (run), the ped's
@@ -255,3 +258,9 @@ at Legion's three steps the sprint stays `run` over the steps (the first wall ru
   (STAIRS_NO_SLOPE=1): fails up3 walk (18 standing frames, max step 0.0155 against mean 0.006), up7 walk (7), up3 stroll (6); the StairsScope around the mover removed:
   fails every walk and stroll case (34, 52, 51, 11, 16, 16 standing frames).
 - ctest: stairs_host, ground_host, groundexit_host, handback_host, combat_camera_host, dodge_host pass.
+
+- Entering a staircase at 35 degrees (285, from (283.8,-302.5) heading 325) and turning on it (60 frames run, 50 frames stick left -22000, 50 frames right) [run offline]:
+  round one up run dz +0.051 .. +0.085 (sd 6.9 mm), slope +0.041 .. +0.093 (12.2 mm); up jog +0.003 .. +0.015 (2.4 mm) against +0.011 .. +0.017 (1.9 mm); turn run
+  +0.020 .. +0.081 (16.5 mm) against +0.014 .. +0.093 (21.3 mm). At run speed the slope build is not smoother than round one's smoothing on this staircase (a hump of
+  +-25 % in the climb rate over ten frames near y = -295.3, in the mover's own motion on the slope); at jog and walk it is.
+  Plot of ped z and camera z per frame, 285 up walk / up run / down run / down jog, both builds: data/scratch/claude-stairs2/out/offline_285_steps.png.
