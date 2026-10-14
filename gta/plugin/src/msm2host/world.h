@@ -132,6 +132,7 @@ public:
     void carryMove(int entity, const Vec3& to, float dt, float turn) override;
     void carryThrow(int entity, const Vec3& velocity) override;
     void carryDrop(int entity) override;
+    void heroArmIk(const Vec3& at) override;
     // The hits since the last call (the plugin's melee_hit events).
     std::vector<PedHit> takeHits() { return std::exchange(pedHits_, {}); }
 

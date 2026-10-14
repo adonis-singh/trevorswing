@@ -288,7 +288,7 @@ struct Result {
     // in the world, and the carried thing's place.
     struct Arm {
         int frame = 0;
-        Vec3 hero{}, fwd{}, shoulder{}, hand{}, webEnd{}, thing{};
+        Vec3 hero{}, fwd{}, shoulder{}, hand{}, webEnd{}, thing{}, elbow{}, wrist{};
         float clipYaw = 0.0f;  // the clip's root rotation this frame about up (degrees)
     };
     std::vector<Arm> arm;
@@ -424,7 +424,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         if (last == "web_whip") {
             Mat4 hm{};
             hm.r[0] = {out.forward.z, 0.0f, -out.forward.x, 0.0f}, hm.r[1] = {0.0f, 1.0f, 0.0f, 0.0f}, hm.r[2] = {out.forward.x, 0.0f, out.forward.z, 0.0f};
-            hm.r[3] = {out.pos.x, out.pos.y, out.pos.z, 1.0f};
+            hm.r[3] = {out.pos.x, out.pos.y - kPedOrigin, out.pos.z, 1.0f};  // MSM2's hero origin is at the feet; the output position is the ped origin
             const auto at = [&](const char* name) {
                 const auto m = anim.posedLocator(msm2::assets::NameHash(name));
                 if (!m) return Vec3{};
@@ -432,9 +432,16 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
                 return Vec3{w.r[3].x, w.r[3].y, w.r[3].z};
             };
             Result::Arm a;
-            a.frame = f, a.hero = out.pos, a.fwd = out.forward;
+            a.frame = f, a.hero = {out.pos.x, out.pos.y - kPedOrigin, out.pos.z}, a.fwd = out.forward;
             a.shoulder = at("igLoc_RT_uparm"), a.hand = at("igLoc_RT_Hand_Center"), a.webEnd = at("igLoc_RT_webEnd");
-            a.thing = world.hasVehicle ? world.vehicle.pos : Vec3{world.pedM.r[3].x, world.pedM.r[3].y, world.pedM.r[3].z};
+            const auto joint = [&](const char* name) {  // the pose's joint (MSM2's skeleton), in the world
+                const auto m = anim.posedJoint(msm2::assets::NameHash(name));
+                if (!m) return Vec3{};
+                const Mat4 w = msm2::Mul(*m, hm);
+                return Vec3{w.r[3].x, w.r[3].y, w.r[3].z};
+            };
+            a.elbow = joint("RT_loarm"), a.wrist = joint("RT_wrist");
+            a.thing = world.hasVehicle ? world.vehicle.pos : Vec3{world.pedM.r[3].x, world.pedM.r[3].y + 0.95f, world.pedM.r[3].z};  // a ped: its pelvis (kPedHold over its origin), where the web holds it
             if (const msm2::animgraph::Instance* c = anim.heroGraph().Current(0)) {
                 const auto fr = anim.frameRoot(*c);
                 a.clipYaw = 2.0f * std::atan2(fr.q.y, fr.q.w) * 57.29578f;
@@ -1374,21 +1381,40 @@ int main(int argc, char** argv) {
             };
             const auto bearing = [](const Vec3& a, const Vec3& b) { return std::atan2(b.x - a.x, b.z - a.z) * 57.29578f; };
             const auto wrap = [](float a) { return std::fabs(a - 360.0f * std::floor((a + 180.0f) / 360.0f)); };
-            struct Acc { float sum = 0, worst = 0, bsum = 0, bworst = 0; int n = 0; } spin, thr;
+            // The forearm is the pose's elbow -> wrist (MSM2's skeleton); the line is wrist -> thing. `base` is the clip's own: the forearm against wrist -> its web end (where MSM2's weapon sits).
+            struct Acc { float sum = 0, worst = 0, bsum = 0, bworst = 0, base = 0, baseWorst = 0; int n = 0; } spin, thr;
             float stepMax = 0, thingStep = 0;
+            const bool perFrame = std::getenv("WEBTHROW_FRAMES") != nullptr;
             for (size_t i = 1; i < r.arm.size(); ++i) {
                 const auto& a = r.arm[i];
                 stepMax = std::fmax(stepMax, wrap(std::atan2(a.fwd.x, a.fwd.z) * 57.29578f - std::atan2(r.arm[i - 1].fwd.x, r.arm[i - 1].fwd.z) * 57.29578f));
                 if (a.frame >= at - 95 && a.frame <= at) thingStep = std::fmax(thingStep, wrap(bearing(a.hero, a.thing) - bearing(r.arm[i - 1].hero, r.arm[i - 1].thing)));
                 Acc* acc = a.frame >= at - 95 && a.frame < at - 36 ? &spin : a.frame >= at - 36 && a.frame <= at ? &thr : nullptr;
+                const Vec3 fore{a.wrist.x - a.elbow.x, a.wrist.y - a.elbow.y, a.wrist.z - a.elbow.z};
+                const float f = ang3(fore, {a.thing.x - a.wrist.x, a.thing.y - a.wrist.y, a.thing.z - a.wrist.z});
+                const float base = ang3(fore, {a.webEnd.x - a.wrist.x, a.webEnd.y - a.wrist.y, a.webEnd.z - a.wrist.z});
+                if (perFrame && kind == 0 && a.frame >= at - 100 && a.frame <= at + 4) {
+                    const auto yaw = [](const Vec3& d) { return std::atan2(d.x, d.z) * 57.29578f; };
+                    const Vec3 t{a.thing.x - a.hero.x, 0, a.thing.z - a.hero.z}, e{a.webEnd.x - a.hero.x, 0, a.webEnd.z - a.hero.z}, wr{a.wrist.x - a.hero.x, 0, a.wrist.z - a.hero.z};
+                    std::printf("    f%+4d hero %7.1f thing %7.1f (%.2f m, y %+.2f) webEnd %7.1f (%.2f m, y %+.2f) wrist %7.1f (%.2f m) forearm-to-thing %6.1f forearm-to-webEnd %6.1f\n", a.frame - at, yaw(a.fwd), yaw(t),
+                                std::sqrt(t.x * t.x + t.z * t.z), a.thing.y - a.hero.y, yaw(e), std::sqrt(e.x * e.x + e.z * e.z), a.webEnd.y - a.hero.y, yaw(wr), std::sqrt(wr.x * wr.x + wr.z * wr.z), f, base);
+                }
+                if (std::getenv("WEBTHROW_LOCAL") && kind == 0 && a.frame >= at - 40 && a.frame <= at + 4) {  // the arm in the hero's frame (x his +x, z his facing)
+                    const auto loc = [&](const Vec3& p) {
+                        const float dx = p.x - a.hero.x, dz = p.z - a.hero.z;
+                        return Vec3{dx * a.fwd.z - dz * a.fwd.x, p.y - a.hero.y, dx * a.fwd.x + dz * a.fwd.z};
+                    };
+                    const Vec3 e = loc(a.elbow), w = loc(a.wrist), we = loc(a.webEnd), t = loc(a.thing);
+                    std::printf("    L%+4d elbow (%+.2f %+.2f %+.2f) wrist (%+.2f %+.2f %+.2f) webEnd (%+.2f %+.2f %+.2f) thing (%+.2f %+.2f %+.2f) fore-thing %.0f\n", a.frame - at, e.x, e.y, e.z, w.x, w.y, w.z, we.x, we.y, we.z, t.x, t.y, t.z, f);
+                }
                 if (!acc) continue;
-                const float f = ang3({a.hand.x - a.shoulder.x, a.hand.y - a.shoulder.y, a.hand.z - a.shoulder.z}, {a.thing.x - a.hand.x, a.thing.y - a.hand.y, a.thing.z - a.hand.z});
                 const float b = wrap(bearing(a.hero, a.thing) - bearing(a.hero, a.webEnd));
-                ++acc->n, acc->sum += f, acc->worst = std::fmax(acc->worst, f), acc->bsum += b, acc->bworst = std::fmax(acc->bworst, b);
+                ++acc->n, acc->sum += f, acc->worst = std::fmax(acc->worst, f), acc->bsum += b, acc->bworst = std::fmax(acc->bworst, b), acc->base += base, acc->baseWorst = std::fmax(acc->baseWorst, base);
             }
-            std::printf("  FOREARM %s%s: spin %d frames forearm-to-line mean %.1f max %.1f, thing-to-web-end bearing mean %.1f max %.1f; throw %d frames forearm-to-line mean %.1f max %.1f, bearing mean %.1f max %.1f; "
-                        "the hero's facing steps at most %.1f deg a frame, the thing's bearing %.1f\n", kind ? "vehicle" : "ped", "", spin.n, spin.sum / std::max(spin.n, 1), spin.worst,
-                        spin.bsum / std::max(spin.n, 1), spin.bworst, thr.n, thr.sum / std::max(thr.n, 1), thr.worst, thr.bsum / std::max(thr.n, 1), thr.bworst, stepMax, thingStep);
+            std::printf("  FOREARM %s%s: spin %d frames forearm-to-line mean %.1f max %.1f (the clip's own, to its web end: mean %.1f max %.1f), thing-to-web-end bearing mean %.1f max %.1f; "
+                        "throw %d frames forearm-to-line mean %.1f max %.1f (clip's own %.1f / %.1f), bearing mean %.1f max %.1f; "
+                        "the hero's facing steps at most %.1f deg a frame, the thing's bearing %.1f\n", kind ? "vehicle" : "ped", "", spin.n, spin.sum / std::max(spin.n, 1), spin.worst, spin.base / std::max(spin.n, 1), spin.baseWorst,
+                        spin.bsum / std::max(spin.n, 1), spin.bworst, thr.n, thr.sum / std::max(thr.n, 1), thr.worst, thr.base / std::max(thr.n, 1), thr.baseWorst, thr.bsum / std::max(thr.n, 1), thr.bworst, stepMax, thingStep);
         }
     }
     if (std::getenv("WEBTHROW_ARM")) {  // the arm against the carried thing, per frame (a measurement)
