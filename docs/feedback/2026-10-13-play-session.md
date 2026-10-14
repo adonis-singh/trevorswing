@@ -140,3 +140,13 @@ Also stairs are still snappy
 Also still someones web a person and swing them around sometimes does the weird thing of attaching webs to them, not swinging them, then trevor does some claw swipe with his hands and it just pushes them back
 
 Also please increase the distance where I can web zip to others with triangle or swing them, the range is too little
+
+## P9 again: the pause menu open for one frame (lead)
+- Cause [read]: the host opened the menu itself on the Start press (ACTIVATE_FRONTEND_MENU, GTA's pause being among the controls it disabled); since 518bd70fd
+  it stops disabling under the menu, so GTA saw the still-held press and toggled its menu shut the next frame. The headless check of 518bd70fd missed it: the
+  harness's pad is injected by the host, so it stopped reaching GTA once the menu was up, unlike a real pad.
+- Fix aa249c5ae: GTA's pause controls (199, 200) stay enabled; GTA opens and closes its own menu; the host does nothing under it; the harness's injection now
+  comes before the pause check so it reaches GTA under the menu as a real pad does.
+- Checked headless on aa249c5ae [run, screenshots looked at]: the pad's Options held 0.25 s: the menu open at 1.5 s and at 3 s after; the keyboard's BackSpace
+  closes it, Trevor idle after; Escape also closes it (on main e0ddb1d58 neither key closed it). Seen: while the menu is fully open the plugin's script does
+  not tick (ctl gets no reply), so nothing of the mod can act under it. Not checked: the real controller's Circle.
