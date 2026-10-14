@@ -31,9 +31,6 @@ constexpr float kPersonSpeed = 29.0f, kVehicleSpeed = 84.0f;  // horizontal laun
 constexpr float kPersonDrag = 0.47f, kVehicleDrag = 0.0f;  // 1/s, measured live (docs/log/claude-webthrow.md round two)
 constexpr float kGravity = 9.8f;  // GTA's and MSM2's (the fly back's gravity 9.8, docs/log/claude-yankport.md)
 
-struct PickDebug { int peds = 0, skipped = 0, flagged = 0, range = 0, vertical = 0, angle = 0; float bestAngle = 0, bestVertical = 0, bestHoriz = 0; };
-inline PickDebug g_pickDebug;
-
 struct Point {
     Vec3 at{};
     bool hit = false;  // the ray's, not the default
@@ -52,36 +49,31 @@ inline float flightTime(float speed, float dist, float drag) {
     return r > 0.05f ? -std::log(r) / drag : 3.0f;
 }
 
-// OURS: the ped or vehicle in the middle of the picture (header); `speed` and `drag` are the thing's launch (flight time for the lead). `skip`: the thing on the web.
-inline bool pick(World& world, const Vec3& c, const Vec3& f, const Vec3& hero, int skip, float speed, float drag, Point* out) {
+// OURS: the ped or vehicle in the middle of the picture (header); `speed` and `drag` are the thing's launch (flight time for the lead). `skip`: the thing on the web; `keep`: the
+// entity picked the frame before, which stays picked when its line is not clear any more (GTA's line of sight to a ped 25 m away flickers from frame to frame [run]).
+inline bool pick(World& world, const Vec3& c, const Vec3& f, const Vec3& hero, int skip, int keep, float speed, float drag, Point* out) {
     constexpr float kPi = 3.14159265f;
     const Vec3 chest{hero.x, hero.y + kChestHeight, hero.z};
     float bestAngle = 1e9f;
     Vec3 bestAt{}, bestV{};
     int bestEntity = 0;
-    g_pickDebug = {};
     const auto consider = [&](int entity, const Vec3& at, const Vec3& v, float halfSize) {
         const float horizontal = std::hypot(at.x - hero.x, at.z - hero.z);
-        ++g_pickDebug.peds;
-        if (horizontal < kPickMin || horizontal > kPickMax) return void(++g_pickDebug.range);
+        if (horizontal < kPickMin || horizontal > kPickMax) return;
         const Vec3 d{at.x - c.x, at.y - c.y, at.z - c.z};
         const float lh = std::hypot(d.x, d.z), fh = std::hypot(f.x, f.z);
         if (!(lh > 1e-3f) || !(fh > 1e-3f)) return;
         // The horizontal angle between the camera's heading and the direction to him, and how far above or below the centre ray he is (pitch against elevation).
         const float angle = std::acos(std::fmin(std::fmax((d.x * f.x + d.z * f.z) / (lh * fh), -1.0f), 1.0f)) * 180.0f / kPi;
         const float vertical = std::fabs(std::atan2(d.y, lh) - std::atan2(f.y, fh)) * 180.0f / kPi;
-        g_pickDebug.bestAngle = angle, g_pickDebug.bestVertical = vertical, g_pickDebug.bestHoriz = horizontal;
-        if (vertical > kPickVerticalDeg) return void(++g_pickDebug.vertical);
+        if (vertical > kPickVerticalDeg) return;
         if (angle > kPickAngleDeg + std::atan(halfSize / lh) * 180.0f / kPi || angle >= bestAngle) return;
         bestAngle = angle, bestAt = at, bestV = v, bestEntity = entity;
     };
     std::vector<WorldPed> peds;
     world.peds(hero, kPickMax, peds);
     for (const WorldPed& p : peds) {
-        if (p.entity == skip || p.dead || p.ragdoll || !p.visible) {
-            ++g_pickDebug.flagged;
-            continue;
-        }
+        if (p.entity == skip || p.dead || p.ragdoll || (!p.visible && p.entity != keep)) continue;
         consider(p.entity, {p.m.r[3].x, p.m.r[3].y + kChestHeight, p.m.r[3].z}, p.velocity, 0.0f);
     }
     std::vector<Volume> volumes;
@@ -90,7 +82,7 @@ inline bool pick(World& world, const Vec3& c, const Vec3& f, const Vec3& hero, i
         if (v.entity == 0 || v.entity == skip) continue;
         const Vec3 at{v.rec->center[0], v.rec->center[1], v.rec->center[2]};
         RayHit h{};
-        if (world.ray(chest, at, h) && h.entity != v.entity) continue;  // something else is in the way
+        if (v.entity != keep && world.ray(chest, at, h) && h.entity != v.entity) continue;  // something else is in the way
         Vec3 vel{};
         try {
             vel = world.entityVelocity(v.entity);
@@ -111,7 +103,7 @@ inline bool pick(World& world, const Vec3& c, const Vec3& f, const Vec3& hero, i
 }
 
 // `camera`: the shown camera's matrix (rows X, Y, Z = forward, translation); `hero`: his feet; `skip`: an entity the ray goes through (the vehicle on his web).
-inline Point point(World& world, const Mat4& camera, const Vec3& hero, int skip, float speed = kPersonSpeed, float drag = kPersonDrag) {
+inline Point point(World& world, const Mat4& camera, const Vec3& hero, int skip, float speed = kPersonSpeed, float drag = kPersonDrag, int keep = 0) {
     const Vec3 c{camera.r[3].x, camera.r[3].y, camera.r[3].z};
     Vec3 f{camera.r[2].x, camera.r[2].y, camera.r[2].z};
     const float fl = std::sqrt(f.x * f.x + f.y * f.y + f.z * f.z);
@@ -135,7 +127,7 @@ inline Point point(World& world, const Mat4& camera, const Vec3& hero, int skip,
     }
     // A person or vehicle in the middle of the picture wins over the ray's hit when it is nearer than it (and over the default point).
     Point t;
-    if (pick(world, c, f, hero, skip, speed, drag, &t) && (!p.hit || std::hypot(t.at.x - hero.x, t.at.z - hero.z) < std::hypot(p.at.x - hero.x, p.at.z - hero.z))) return t;
+    if (pick(world, c, f, hero, skip, keep, speed, drag, &t) && (!p.hit || std::hypot(t.at.x - hero.x, t.at.z - hero.z) < std::hypot(p.at.x - hero.x, p.at.z - hero.z))) return t;
     return p;
 }
 
