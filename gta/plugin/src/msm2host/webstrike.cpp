@@ -760,7 +760,8 @@ struct HostWebStrike::Impl final : wl::LineEngine {
         // first whenever the strike would start.
         bool yank(uint64_t t) {
             const WorldPed* p = t ? o.wam().pedInfo(t) : nullptr;
-            if (!p || !o.f->hooks->yank(p->entity, p->m, o.yankHeld)) return false;
+            // OURS: no yank of a dead ped (it died after the pick: World::carryable declines it, which left MSM2's kick throw for a ped that is gone).
+            if (!p || p->dead || !o.f->hooks->yank(p->entity, p->m, o.yankHeld)) return false;
             o.yankReq = true;
             return true;
         }

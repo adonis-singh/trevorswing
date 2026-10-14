@@ -205,6 +205,19 @@ int main(int argc, char** argv) {
             }
             Check(firstSwing == 18, std::string(run ? "running, " : "standing, ") + (aware ? "aware" : "unaware") + ": MSM2's yank hold, 0.30 s of the press, is the first swing: " + std::to_string(firstSwing) + " frames");
         }
+    {  // 1e. The ped dies after the pick, while the lines are out (a bystander shoots him): a hold must not swing or kick a dead ped (World::carryable declines it, which left the kick
+       //     throw). The line fire ends, the hero is back in the ground idle.
+        for (const int killAfter : {5, 15, 25, 40}) {
+            PedWorld w;
+            w.ped[7].m = PedAt(0, 5);
+            Script sc = held;
+            sc.yFrames = 40, sc.frames = 400, sc.killAt = sc.yFrom + killAfter;
+            const Result r = Run(argv, w, sc);
+            const std::string name = "Y held, the ped dead " + std::to_string(killAfter) + " frames after the press";
+            show(name.c_str(), r);
+            Check(!r.threw && r.frames("synced_throw") == 0 && r.frames("web_whip") == 0 && r.frames("melee_synced") == 0 && idleAtEnd(r), name + ": no swing, no kick throw, no strike; back in the ground idle");
+        }
+    }
     {  // 6. The reach (the user, 2026-10-14: "please increase the distance where I can web zip to others with triangle or swing them, the range is too little"). The plugin lists
        //    the peds within 16 m x kWebStrikeReachScale of the hero (Ported's kWamPedRadius, honoured by this rig's PedWorld::peds) and MSM2's strike ranges (30 m) are scaled alike
        //    (HostRangedTarget): a standing ped 31 m ahead, or 30 degrees off the camera's line, is picked by a tap and a hold, an unaware one by the traversal strike's pick (type 2)
