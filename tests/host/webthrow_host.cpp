@@ -1375,6 +1375,13 @@ int main(int argc, char** argv) {
             v1.extraPeds[0].visible = false;
             Check(throwaim::point(v1, kCamera, hero, 0).entity == 0 && throwaim::point(v1, kCamera, hero, 0, throwaim::kPersonSpeed, throwaim::kPersonDrag, 20).entity == 20,
                   "pick: a person without a clear line is not picked, but stays picked once he was (GTA's line of sight flickers frame to frame live)");
+            FloorWorld v3;
+            v3.addPed(20, {3.0f, 0.0f, 25.0f});  // 5.9 degrees off
+            FloorWorld v4;
+            v4.addPed(20, {5.0f, 0.0f, 25.0f});  // 9.8 degrees off
+            Check(throwaim::point(v3, kCamera, hero, 0).entity == 0 && throwaim::point(v3, kCamera, hero, 0, throwaim::kPersonSpeed, throwaim::kPersonDrag, 20).entity == 20 &&
+                      throwaim::point(v4, kCamera, hero, 0, throwaim::kPersonSpeed, throwaim::kPersonDrag, 20).entity == 0,
+                  "pick: one 5.9 degrees off is picked only when he was the frame before (within twice the angle: the camera follows the hero's turn), 9.8 degrees off not even then");
             FloorWorld v2;
             v2.addVehicle(31, {0.0f, 0.7f, 30.0f}), v2.wallZ = 12.0f;
             Check(throwaim::point(v2, kCamera, hero, 0, throwaim::kVehicleSpeed, throwaim::kVehicleDrag, 31).entity == 31, "pick: the same for a vehicle behind a wall at 12 m");
