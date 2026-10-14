@@ -1067,6 +1067,10 @@ void handle(long id, const std::vector<std::string>& a) {
         const auto aim = msm2host::toGta(t.aim), from = msm2host::toGta(t.from), vel = msm2host::toGta(t.velocity);  // GTA's axes
         reply(id, "ok", fmt("throws=%d person=%d aim=%.2f,%.2f,%.2f aim_hit=%d from=%.2f,%.2f,%.2f vel=%.2f,%.2f,%.2f pitch=%.2f reached=%d iters=%d residual=%.5f", t.throws,
                             int(t.person), aim.x, aim.y, aim.z, int(t.aimHit), from.x, from.y, from.z, vel.x, vel.y, vel.z, t.pitchDeg, int(t.reached), t.aimIterations, t.aimResidualDeg));
+    } else if (c == "web_arm_ik") {
+        // web_arm_ik [0|1]: HARNESS ONLY, the web throw's arm IK off / on; replies the setting
+        if (a.size() > 1) msm2host::g_webThrowLog.armIk = n(a, 1);
+        reply(id, "ok", fmt("web_arm_ik=%d", msm2host::g_webThrowLog.armIk));
     } else if (c == "one_hit") {
         // one_hit [0|1]: the one-hit rule (msm2host::g_oneHit) off / on; replies the setting
         if (a.size() > 1) msm2host::g_oneHit = n(a, 1) != 0;
