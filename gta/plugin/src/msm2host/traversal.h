@@ -405,6 +405,9 @@ inline bool g_oneHit = true;
 // A held web strike button swings an unarmed ped round on the web and throws him (ours; the user, 2026-10-13: "theres no swing at all"). Off: MSM2's own yank of
 // an unarmed enemy, the kick throw (HeroStateSyncedThrow), which the tests against MSM2's takes run (webthrow_host).
 inline bool g_holdSwingsPeople = true;
+// A held web strike button at an ARMED ped: MSM2's Web Whip (his weapon pulled from his hand, spun, thrown back at him) when on; off, he is swung round like an
+// unarmed one. Off in the plugin: the user, 2026-10-14, "screw weapon grab, just person grab imo". The tests against MSM2's whip takes turn it on.
+inline bool g_weaponWhip = false;
 // The hero's focus bars kept full (user, 2026-10-12: "always full"); the ctl command `focus_full 0` turns it off for
 // comparisons with MSM2 references (the bars then stay as the save leaves them, without a source of focus).
 inline bool g_focusFull = true;

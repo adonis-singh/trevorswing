@@ -8090,10 +8090,10 @@ private:
             // taken; the user, 2026-10-14). The state hangs the hero where the line fire held him and lowers him: from 10.5 m up it ends on the ground (webstrike_host). Higher,
             // MSM2's own air strike (the zip and the kick) is what a hold gets, see HostWebStrike's TmVf268.
             if (o->moverFull().contactTime < 0.0f && o->moverFull().heightAbove > kAirYankHeight) return false;
-            // An armed ped is whipped (its weapon taken). An unarmed one is swung round on the web and thrown ([ours] on MSM2's animation; the user, 2026-10-12: "real
-            // spin", and 2026-10-13 of the kick throw that a hold without RB gave: "theres no swing at all"). MSM2's own kick throw is what is left when the web throw
-            // declines the ped.
-            if (o->webWhip_.request(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
+            // A ped, armed or not, is swung round on the web and thrown ([ours] on MSM2's animation; the user, 2026-10-12: "real spin", 2026-10-13 of the kick throw that a
+            // hold without RB gave: "theres no swing at all", 2026-10-14 of the armed ped's Web Whip: "screw weapon grab, just person grab imo"). With g_weaponWhip on, an
+            // armed one gets MSM2's Web Whip of his weapon. MSM2's own kick throw is what is left when the web throw declines the ped.
+            if (g_weaponWhip && o->webWhip_.request(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
             if (g_holdSwingsPeople && o->webWhip_.requestObject(o->webWhipFrameIn(), ped)) return o->whipNext_ = true;
             return o->syncedThrow_.request(o->syncedThrowFrameIn(), ped, world);
         }

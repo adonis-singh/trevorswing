@@ -104,6 +104,17 @@ int main(int argc, char** argv) {
         show(name.c_str(), r);
         Check(!r.threw && r.frames("web_whip") == 0 && r.frames("synced_throw") == 0 && r.frames("melee_synced") > 0, name + ": under the yank hold, the strike");
     }
+    {  // 2a. Y held at an armed ped, as the plugin plays (g_weaponWhip off; the user, 2026-10-14: "screw weapon grab, just person grab imo"): he is swung round like an unarmed one.
+        PedWorld w;
+        w.ped[7].m = PedAt(0, 5);
+        w.ped[7].weapon = 0x1b06d571;  // WEAPON_PISTOL
+        const Result r = Run(argv, w, held);
+        show("Y held 1.6 s, armed ped 5 m ahead, weapon grab off", r);
+        Check(!r.threw && r.after("web_line_fire", "web_whip") && r.weaponTakes == 0 && r.frames("web_whip") > 150,
+              "held, armed, weapon grab off: the web throw of the person (his weapon stays with him), not the whip");
+        Check(r.deathState == "web_whip" && r.deadAtEnd, "held, armed, weapon grab off: he dies in the throw");
+    }
+    g_weaponWhip = true;  // 2. MSM2's Web Whip of an armed ped's weapon, against its takes
     {  // 2. Y held at an armed ped: the web whip.
         PedWorld w;
         w.ped[7].m = PedAt(0, 5);
@@ -117,6 +128,7 @@ int main(int argc, char** argv) {
         Check(r.weaponTakes == 1 && r.carryTakes == 0, "held, armed: the weapon leaves the ped's hand once, the ped is not carried");
         Check(r.deathState == "web_whip", "held, armed, one hit: the ped lives through the line fire and dies in the whip");
     }
+    g_weaponWhip = false;
     // 3. Y tapped: the strike. An aware ped is the web strike pick's (TM +0x4e8: HeroStateWebRushToMelee, then its follow move); an unaware one the traversal strike's
     //    (type 2, 0x10dce10: TM +0x4f0, HeroStateTraversalStrikeFlight). Under the one-hit rule the strike's kick is the final blow, not the line (Ported's hit hook).
     for (const bool aware : {true, false}) {

@@ -844,7 +844,8 @@ World::Carryable GtaWorld::carryable(int entity) {
     if (!ENTITY::DOES_ENTITY_EXIST(entity)) return {};
     Carryable c;
     if (ENTITY::IS_ENTITY_A_PED(entity)) {
-        if (PED::IS_PED_DEAD_OR_DYING(entity, true) || PED::IS_PED_IN_ANY_VEHICLE(entity, false) || pedWeapon(entity)) return {};
+        // An armed ped is carried too (he was left to MSM2's Web Whip of his weapon; the user, 2026-10-14: "screw weapon grab, just person grab imo").
+        if (PED::IS_PED_DEAD_OR_DYING(entity, true) || PED::IS_PED_IN_ANY_VEHICLE(entity, false)) return {};
         c.kind = Carryable::Kind::Ped, c.half = kPedHalf, c.halfHeight = kPedHalfHeight;
     } else if (CrossGame::vehicleBox(entity, &c.half, &c.halfHeight)) {
         c.kind = Carryable::Kind::Vehicle;

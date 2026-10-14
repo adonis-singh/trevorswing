@@ -1189,6 +1189,7 @@ int main(int argc, char** argv) {
             Check(false, "X x4, a wall in the flight: four hits and a release");
         }
     }
+    g_weaponWhip = true;  // MSM2's Web Whip of an armed ped's weapon (off in the plugin), against its takes
     {  // 2b. Y held at an armed ped (with or without RB): the whip, with its yank phase.
         FloorWorld w;
         w.hasPed = true;
@@ -1201,6 +1202,7 @@ int main(int argc, char** argv) {
         Check(r.whipFrames >= 109 && r.whipFrames <= 116, "armed: the yank phase runs before the throw clip: " + std::to_string(r.whipFrames) + " frames (112 for the take's 1.869 s)");
         Check(w.carryTakes == 0 && w.taken, "armed: the ped is held for the weapon's strike, nothing is carried");
     }
+    g_weaponWhip = false;
     {  // 3. Y held, a vehicle in view, no ped: the web throw of the vehicle.
         FloorWorld w;
         w.hasVehicle = true;
