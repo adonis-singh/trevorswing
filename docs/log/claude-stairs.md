@@ -302,3 +302,36 @@ Offline stairs_climb_host after this change: no standing frame in any of the nin
 stairs_host gained a case: two risers with a slope under the mover: the lift engages (> 0.02 m), stays within 0.16 m of the tread and steps no more than the slope's own; mutant
 `proxied` never true: 3 of its checks fail (lift 0, 0.2 m from the tread, step 0.0425). Not killed offline: the removal of the mover's StairsScope in Ported (the smoother's own slope
 ray lifts the body smoothly anyway in the box world), only the live numbers separate it.
+
+## Live, final build of round two (plugin 23c9b715f, boot 14:43, the same pads and windows; "tread" = `stairs_slope 0` = round one's behaviour) [run]
+
+| run | tread: dz range, sd mm, still, change | final: dz range, sd mm, still, change |
+|---|---|---|
+| Legion up walk | -0.006 .. +0.016, 5.3, 18, 0.012 | -0.007 .. +0.007, 3.1, 6, 0.002 |
+| Legion up jog | 0.000 .. +0.016, 4.1, 6, 0.012 | -0.010 .. +0.011, 4.8, 0, 0.002 |
+| Legion up run | -0.009 .. +0.067, 30.7, 0, 0.014 | +0.024 .. +0.051, 8.7, 0, 0.007 |
+| Legion up sprint (6 .. 15 frames) | +0.044 .. +0.107, 22.5, 0, 0.028 | -0.009 .. +0.074, 36.8, 0, 0.023 |
+| Legion down jog | -0.026 .. +0.007, 8.9, 3, 0.015 | -0.020 .. -0.003, 4.2, 0, 0.005 |
+| Legion down run | -0.058 .. -0.032, 8.9, 0, 0.011 | -0.064 .. -0.023, 13.4, 0, 0.017 |
+| 285 up walk | -0.001 .. +0.011, 2.3, 19, 0.008 | +0.003 .. +0.006, 0.8, 0, 0.001 |
+| 285 up run | +0.054 .. +0.081, 6.5, 0, 0.010 | +0.045 .. +0.063, 3.2, 0, 0.009 |
+| 285 down run | -0.080 .. +0.078, 44.4, 4, 0.074 | -0.073 .. +0.078, 43.2, 8, 0.072 |
+| 285 up with a turn | +0.013 .. +0.081, 19.9, 0, 0.018 | +0.006 .. +0.057, 20.1, 0, 0.018 |
+
+Camera step maximum (m/frame) is the same in both builds in every row (Legion 0.013 .. 0.160, 285 0.011 .. 0.108): the camera follows the body, and its pop on the way down (below) is untouched.
+Feet, lower toe minus the tread box under it (flat ground +0.03; the toe is ahead of the body, so a climb reads sunk): final medians -0.09 / -0.10 (Legion up walk, jog), -0.026 (up run),
+-0.025 (down jog), -0.051 (down run), -0.033 (285 up run), -0.037 (285 down run); tread build -0.059 / -0.075, -0.022, -0.004, +0.078, -0.006, -0.071: the feet are where round one had them, not the
++0.14 .. +0.26 of the first slope build. Not measured against a reference: whether the legs look right on the treads (no IK; the clip is the flat-ground run clip).
+Contact sheet of the final build, Legion up jog, rows 196 .. 292 every 6 (data/scratch/claude-stairs2/out/sheet_new_ls_up_jog.jpg): Trevor climbs the three steps in an even stride, the body's z rises
+30.104 -> 30.690 by about 0.006 m a row throughout (no row steps more than the next), the camera behind and above him steady; his rear foot reads on or in a tread edge in two
+frames. Side by side (left round one's behaviour, right the final build, same pad, 60 fps, 2560x720, no labels):
+data/scratch/claude-stairs2/out/sbs_ls_down_jog.mp4, sbs_ls_up_jog.mp4, sbs_s285_up_walk.mp4, sbs_s285_up_run.mp4.
+
+## Not done
+
+- The camera's pull-in at the top landing on the way down (2.3 .. 2.9 m in two frames offline; live step 0.108 m): ported collision against GTA's landing floor, not changed.
+- Run down 285 (mover's own motion on a 34 degree slope, sd 43 mm both builds) and the sprint (wall run / jump at the first riser: MSM2's rules).
+- Legion up walk still has 6 standing frames (the entry onto the slope, mover's own; round one: 18).
+- Mission Row's front steps: the hero is stopped by something at y -965.95 at x 428.5 offline; not recorded live. The 'long' staircase (325,-620) was not recorded.
+- No leg IK; the legs are the flat-ground clips. The wiring (the mover's StairsScope in Ported) has no offline test that fails without it; the live numbers (first build against tread) are its check.
+- One boot ran the whole battery within the lock's ten minutes only because the second battery was started on its own boot; data/scratch/claude-stairs2/live1 holds the first build's recordings.
