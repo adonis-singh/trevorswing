@@ -246,6 +246,9 @@ exactness (MSM2's own flight after a throw or kick, the pop-up and flail layers,
 thrown enemy's grunts and landings; no spider sense warning sound), the small exactness items (which hand fires first, webs on
 thrown props, gunmen stepping back), the old traversal defect list except what the user notices in 5, and the full test-set
 re-verification as a gate (run once at the end as a report).
+Play session decisions (user, 2026-10-14): "screw weapon grab, just person grab imo": a held Triangle at an armed ped swings him like an
+unarmed one; MSM2's Web Whip of his weapon is off (g_weaponWhip). "please increase the distance where I can web zip to others with triangle or swing
+them": Triangle's reach is twice MSM2's (kWebStrikeReachScale, ours). The play session's notes and their state: docs/feedback/2026-10-13-play-session.md.
 Web lines (user, same day): "the webs must go with the car dude, thats the whole point" and "why not one per hand?": a web's end stays
 on what it hit, and a move shows at most one web a hand.
 
