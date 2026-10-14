@@ -264,3 +264,41 @@ at Legion's three steps the sprint stays `run` over the steps (the first wall ru
   +0.020 .. +0.081 (16.5 mm) against +0.014 .. +0.093 (21.3 mm). At run speed the slope build is not smoother than round one's smoothing on this staircase (a hump of
   +-25 % in the climb rate over ten frames near y = -295.3, in the mover's own motion on the slope); at jog and walk it is.
   Plot of ped z and camera z per frame, 285 up walk / up run / down run / down jog, both builds: data/scratch/claude-stairs2/out/offline_285_steps.png.
+
+
+## Live, first build of round two (mover on the slope, the smoother's rays on the slope too; boot 13:56, claude-stairs2, 22 recordings) [run]
+
+`data/scratch/claude-stairs2/{rec,analyze,report_live,sheet}.py`: tp, camera behind, `stairs_trace` (the ped origin, both feet and toes from GTA's bones, the camera, the smoother's inputs per tick) +
+60 fps capture + pad script; `ctl stairs_slope 0|1` switches the slope off ("tread" = round one's build) or on in the same boot. Window: ped z on the stairs
+(Legion 30.12 .. 30.66, 285 49.98 .. 53.0), frames with horizontal motion. "still" = |dz| < 1.5 mm; "change" = the largest change of dz between two frames.
+
+| run | build | frames | dz range | sd mm | still | change |
+|---|---|---|---|---|---|---|
+| Legion up walk | tread / slope | 91 / 106 | -0.006 .. +0.016 / -0.008 .. +0.006 | 5.3 / 3.2 | 18 / 0 | 0.012 / 0.002 |
+| Legion up jog | | 62 / 66 | 0.000 .. +0.016 / -0.010 .. +0.012 | 4.1 / 5.7 | 6 / 0 | 0.012 / 0.003 |
+| Legion up run | | 18 / 12 | -0.009 .. +0.067 / +0.023 .. +0.055 | 30.7 / 9.7 | 0 / 0 | 0.014 / 0.008 |
+| Legion down jog | | 52 / 67 | -0.026 .. +0.007 / -0.010 .. -0.004 | 8.9 / 1.4 | 3 / 0 | 0.015 / 0.003 |
+| 285 up walk | | 138 / 148 | -0.001 .. +0.011 / +0.005 .. +0.006 | 2.3 / 0.1 | 19 / 0 | 0.008 / 0.000 |
+| 285 up run | | 48 / 50 | +0.054 .. +0.081 / +0.040 .. +0.093 | 6.5 / 13.4 | 0 / 0 | 0.010 / 0.022 |
+| 285 down run | | 63 / 72 | -0.080 .. +0.078 / -0.080 .. +0.078 | 44.4 / 42.6 | 4 / 9 | 0.074 / 0.067 |
+| 285 up, turning | | 88 / 89 | +0.013 .. +0.081 / +0.011 .. +0.092 | 19.9 / 23.8 | 0 / 0 | 0.018 / 0.030 |
+
+So live: the walk and the jog, up and down, are smooth with the slope (Legion's down jog: the body went UP 7 mm on a frame while descending, and stood 3 frames, with the treads;
+now -4 .. -10 mm every frame); the run up 285 is less even with the slope than with round one's smoothing (the mover's own undulation on a 34 degree slope).
+Feet, from the toe bones against the tread box under each toe (flat ground reads +0.03; lower toe of the two): with the slope the lower toe is a median +0.14 .. +0.26 m over the treads
+on the runs and the Legion down jog (+0.14), against -0.01 .. -0.006 with the treads: the body rides the slope, which lies over the treads, and nothing lowers it. That is the
+second thing the user can see (feet hovering a rise above the treads on the way down); it is why the smoother was changed again (next section).
+Contact sheet looked at: data/scratch/claude-stairs2/out/sheet_slope_ls_down_jog.jpg (13 frames, rows 112 .. 196 every 7): Trevor jogs down Legion's three steps in an even
+stride, camera steady behind and above him, no frame to frame jump of the body; the steps themselves are at the bottom edge of the picture and the feet are not
+readable at that size.
+
+## What changed after that look [ours]
+
+`StairSmoother` (stairs.cpp): (1) its rays see the tread boxes again (Ported no longer scopes the call); (2) it asks one more ray, inside `StairsScope`, whether GTA's stair slope lies more
+than 4 mm over the tread under him (`proxied`); a slope counts as a staircase at once, whatever the number of risers (Legion's three, 2 and 7 in the tests), so the smoothing's
+three-riser rule is only for stairs without a slope; (3) with the mover on the slope, the lift (the window's tread mean minus the mover's y) is smooth, so the drawn body is the ramp
+through the tread middles that round one wanted, without depending on the mover's pulses. `ctl stairs_slope 0` gives round one's behaviour exactly (no scope, no `proxied`).
+Offline stairs_climb_host after this change: no standing frame in any of the nine climbs (up3, up7, down7 at three speeds; before: 0 .. 5), max step 0.0072 .. 0.0332.
+stairs_host gained a case: two risers with a slope under the mover: the lift engages (> 0.02 m), stays within 0.16 m of the tread and steps no more than the slope's own; mutant
+`proxied` never true: 3 of its checks fail (lift 0, 0.2 m from the tread, step 0.0425). Not killed offline: the removal of the mover's StairsScope in Ported (the smoother's own slope
+ray lifts the body smoothly anyway in the box world), only the live numbers separate it.
