@@ -1641,10 +1641,64 @@ int main(int argc, char** argv) {
                     for (size_t i = frame; i < frame + size_t(f); ++i) lo = std::fmin(lo, r.heroPath[i].y), hi = std::fmax(hi, r.heroPath[i].y), thingMin = std::fmin(thingMin, std::fabs(r.thingPath[i].y - r.heroPath[i].y));
                 frame += size_t(f);
             }
+            if (std::getenv("WEBTHROW_PULL")) {
+                size_t fr = 0;
+                for (const auto& [n, f] : r.states) {
+                    if (n == "web_whip")
+                        for (size_t i = fr; i < fr + size_t(f); i += 3) {
+                            const Vec3 d{r.thingPath[i].x - r.heroPath[i].x, r.thingPath[i].y - r.heroPath[i].y, r.thingPath[i].z - r.heroPath[i].z};
+                            std::printf("    +%3zu thing %.2f m from the hero (horizontal %.2f, %+.2f up)\n", i - fr, std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z), std::hypot(d.x, d.z), d.y);
+                        }
+                    fr += size_t(f);
+                }
+            }
             Check(hi - lo < 0.02f, name + ": the hero's height holds through the web throw (" + std::to_string(hi - lo) + " m of change)");
             Check(thingMin < 2.0f, name + ": the vehicle is pulled up to his height (" + std::to_string(thingMin) + " m off at the nearest)");
             Check(w.carryTakes == 1 && w.carryThrows == 1, name + ": taken once, thrown once");
             Check(r.frames("jump_land_idle") > 0 && !r.states.empty() && r.states.back().first == "idle", name + ": he lands after the fall and ends in the ground idle");
+        }
+    }
+    {  // 7. [ours] A helicopter high above (the user, 2026-10-15: "i cant really do it on helis ... they're so high up ... think about how it looks when i'm on the ground and it do that to
+       //    something so high above me"): the hero on the ground, a vehicle with a helicopter's box (half 8 m, 2 m high) `up` m above the floor and `ahead` m ahead. The pull is the state's
+       //    yank duration plus 1 / 120 s per metre past 20 m (whipcarry.h): it takes 0.6 .. 1.5 s (0.65 s from 42 m, 1.5 s from 156 m), comes down in a straight line (the distance to the circle only shrinks), at no more
+       //    than 3 m a frame (180 m/s), and then it is on the circle about the hero at his height and is thrown.
+        struct Case {
+            float up, ahead;
+        };
+        for (const Case c : {Case{30.0f, 30.0f}, Case{60.0f, 60.0f}, Case{100.0f, 120.0f}}) {
+            FloorWorld w;
+            w.hasVehicle = true;
+            w.vehicle = {World::Carryable::Kind::Vehicle, 8.0f, 2.0f, {0.0f, c.up, c.ahead}};
+            Script sc{300, -1, 1100};
+            const Result r = Run(argv, w, sc);
+            const std::string name = "Y held on a helicopter " + std::to_string(int(c.up)) + " m up, " + std::to_string(int(c.ahead)) + " m ahead";
+            show(name.c_str(), r, w);
+            size_t first = 0, whip = 0, frame = 0;
+            for (const auto& [n, f] : r.states) {
+                if (n == "web_whip") whip = frame, first = frame + size_t(f);
+                frame += size_t(f);
+            }
+            int moveFrom = -1, arrive = -1;
+            float maxStep = 0.0f, grew = 0.0f;
+            float prev = 0.0f, radiusEnd = 0.0f;
+            for (size_t i = whip; i < first; ++i) {
+                const Vec3 d{r.thingPath[i].x - r.heroPath[i].x, r.thingPath[i].y - r.heroPath[i].y, r.thingPath[i].z - r.heroPath[i].z};
+                const float dist = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
+                if (moveFrom < 0 && std::fabs(r.thingPath[i].y - c.up) > 0.05f) moveFrom = int(i - whip);
+                if (moveFrom >= 0 && arrive < 0) {
+                    grew = std::fmax(grew, dist - prev);
+                    if (i > whip + size_t(moveFrom)) maxStep = std::fmax(maxStep, std::sqrt(std::pow(r.thingPath[i].x - r.thingPath[i - 1].x, 2) + std::pow(r.thingPath[i].y - r.thingPath[i - 1].y, 2) + std::pow(r.thingPath[i].z - r.thingPath[i - 1].z, 2)));
+                    if (std::fabs(d.y) < 4.0f && std::hypot(d.x, d.z) < 11.5f) arrive = int(i - whip), radiusEnd = std::hypot(d.x, d.z);
+                }
+                prev = dist;
+            }
+            const float seconds = moveFrom >= 0 && arrive >= 0 ? float(arrive - moveFrom) / 60.0f : -1.0f;
+            std::printf("      pull from frame +%d to +%d of web_whip: %.2f s, largest step %.2f m a frame, distance grew by at most %.3f m, ends %.2f m out\n", moveFrom, arrive, seconds, maxStep, grew, radiusEnd);
+            Check(!r.threw && whip > 0, name + ": the web throw starts");
+            Check(seconds >= 0.6f && seconds <= 1.6f, name + ": the pull takes 0.6 .. 1.6 s: " + std::to_string(seconds));
+            Check(maxStep < 3.0f, name + ": at most 3 m a frame: " + std::to_string(maxStep));
+            Check(grew < 0.05f, name + ": it comes in along a line, the distance only shrinks");
+            Check(w.carryTakes == 1 && w.carryThrows == 1, name + ": taken once, thrown once");
         }
     }
     std::printf("webthrow_host: %s\n", g_fails ? "FAIL" : "PASS");
