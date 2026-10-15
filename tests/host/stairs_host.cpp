@@ -8,6 +8,7 @@
 //   at the stairs' entry (the first four treads) the drawn height never moves faster than the mover alone (plus 20 %);
 //   the drawn height stays within 0.16 m of the tread under the hero (half a rise plus the follow lag), climbing 0.16 m plus the climbing raise (going down the smaller descending one)
 //   (StairSmoother::kClimbRaise m per unit of grade: the toes are over the next tread and the clips have no leg IK) and it does reach 0.1 m;
+//   going down at 1 m/s and over, the change of the per-frame step stays under 6 mm (kDescendFollowMin: the follow over the treads' ripple);
 //   the lift is zero on flat ground and on a smooth ramp, on a single curb, on a 0.6 m ledge, and on two steps;
 //   the lift decays to nothing within 0.5 s when he stops or is not on the ground;
 //   the same run twice gives the same lifts.
@@ -106,6 +107,8 @@ void stairRun(float speed, bool up) {
         entry = std::max(entry, std::fabs(t.drawn[i] - t.drawn[i - 1]));
         moverMost = std::max(moverMost, std::fabs((t.drawn[i] - t.lift[i]) - (t.drawn[i - 1] - t.lift[i - 1])));
     }
+    float accMax = 0.0f;
+    for (size_t i = from + 2; i < t.drawn.size(); ++i) accMax = std::max(accMax, std::fabs((t.drawn[i] - t.drawn[i - 1]) - (t.drawn[i - 1] - t.drawn[i - 2])));
     for (size_t i = from + 1; i < t.drawn.size(); ++i) {
         const float d = (t.drawn[i] - t.drawn[i - 1]) * sign;
         most = std::max(most, std::fabs(d));
@@ -121,6 +124,10 @@ void stairRun(float speed, bool up) {
     check(entry <= 1.2f * moverMost + 0.001f, what, entry);
     std::snprintf(what, sizeof what, "%s at %.1f m/s: per-frame step <= 1.5 x the slope + 2 mm (slope %.4f)", up ? "up" : "down", speed, slope);
     check(most <= 1.5f * slope + 0.002f, what, most);
+    if (!up && speed >= 1.0f) {  // the follow of at least kDescendFollowMin s: a run down is as smooth as a walk (0.0013 .. 0.0044; with the follow distance's time 0.008 .. 0.018)
+        std::snprintf(what, sizeof what, "down at %.1f m/s: the change of the per-frame step (the follow over the treads' ripple)", speed);
+        check(accMax <= 0.006f, what, accMax);
+    }
     std::snprintf(what, sizeof what, "%s at %.1f m/s: never against the travel", up ? "up" : "down", speed);
     check(against >= -0.002f, what, against);
     std::snprintf(what, sizeof what, "%s at %.1f m/s: within 0.16 m of the tread", up ? "up" : "down", speed);
