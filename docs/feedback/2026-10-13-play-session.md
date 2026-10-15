@@ -161,3 +161,8 @@ screw weapon grab, just person grab imo
 
 ## Verbatim (the user, 2026-10-15, fifth play session, on main c37aa1a5e)
 two things: the range for grabbing and swinging is still too low. also when I do that in the air, lets say I jump off a ledge and then do the swing thing, it should play it mid air, frozen for a moment. also i cant really do it on helis in the real game since they're so high up. make it easier to get helis with this and think about how it looks when i'm on the ground and it do that to something so high above me
+
+## Verbatim (the user, 2026-10-15, on the stairs after round two)
+Stairs still look extremely buggy/snappy in a way that might be hard to see in stills, but its very obvious in continious video
+
+- P2 round three: worker claude-stairs3, measured against GTA's own Trevor on the same stairs and judged on continuous video, not on stills or the ped's origin.
