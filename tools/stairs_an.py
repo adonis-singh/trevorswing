@@ -152,6 +152,8 @@ def phase_steps(run: Run):
     for i in run.sel:
         if i == 0 or run.host[i] == "gta" or run.clip[i] != run.clip[i - 1] or run.clip[i] in ("", "-"):
             continue
+        if run.atime[i] < 0 or run.atime[i - 1] < 0:  # -1: GTA has no clip time (a task just started)
+            continue
         d = (run.atime[i] - run.atime[i - 1]) % 1.0
         if d == d:
             out.append(min(d, 1.0 - d))
