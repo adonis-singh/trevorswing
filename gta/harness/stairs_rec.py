@@ -25,6 +25,7 @@ STAIRS = {
     "long": dict(x=312.5, up=(-623.0, -607.0, 34.45), down=(-608.0, -623.0, 38.45)),
     "flat": dict(x=194.0, up=(-942.0, -926.0, 29.7), down=(-926.0, -942.0, 29.7)),
 }
+DEFAULT_RAISE = 0.28  # StairSmoother::kClimbRaise: the build's default, set back after an rM run
 LEVEL = {"walk": 14000 / 32767, "jog": 20000 / 32767, "run": 1.0}
 
 
@@ -73,7 +74,7 @@ def run_case(case: str) -> None:
     name = f"{stair}_{d}_{level}_{mode}"
     g.send("settings control=" + ("off" if mode == "ref" else "fists"))
     g.send(f"stairs_phase {0 if mode == 'old' else 1}")
-    g.send(f"stairs_raise {mode[1:] if mode.startswith('r') and mode != 'ref' else 0}")
+    g.send(f"stairs_raise {mode[1:] if mode.startswith('r') and mode != 'ref' else DEFAULT_RAISE}")
     g.send("maxwanted 0")
     place(stair, d, mode)
     y0, y1, _ = STAIRS[stair][d]
@@ -108,7 +109,7 @@ def run_case(case: str) -> None:
     print(f"{name}: {time.time() - run_start:.1f} s run, end {pos}")
     g.send("settings control=fists")
     g.send("stairs_phase 1")
-    g.send("stairs_raise 0")
+    g.send(f"stairs_raise {DEFAULT_RAISE}")
 
 
 def main() -> None:
