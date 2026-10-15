@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <cstring>
+#include <functional>
 #include <map>
 #include <stdexcept>
 #include <vector>
@@ -215,6 +216,7 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
     // their own handles (the lines' targets and joints); props are not given one yet.
     static constexpr uint32_t kGtaEntity = 0x7e000000;
     std::vector<int> gtaEntities;
+    std::function<int()> grabbed;  // WebRopes::grabbedVehicle
     uint32_t gtaHandle(int entity) {
         for (size_t i = 0; i < gtaEntities.size(); ++i)
             if (gtaEntities[i] == entity) return kGtaEntity | uint32_t(i);
@@ -235,16 +237,29 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
         queries[++nextQuery] = {frame, q.enabled && hit, h};
         return nextQuery;
     }
+    // [ours] A line to an entity (a web line fire's or throw's, a melee move's: f984 1, the far entity resolves) asks MSM2's collision for hits on that entity ALONE (the
+    // query's entity list with flag1, port/webline/cone.cpp EndConeQuery), so the ground and the walls behind the target cannot take the end. The host's World has the map and
+    // the vehicle boxes and no geometry of a ped, so such a query answers the vehicle the throw holds (grabbedVehicle), else no hit: MSM2's miss, "keep the target point"
+    // (docs/re/webline.md, the end cone's state 3), which leaves the end on the line's own point on the entity (a ped's bounds centre or joint, the vehicle's origin) and following
+    // it. Before, the sweep through the ped's centre (2 m past it) met the ground whenever the line pointed steeply down (a ped within about 2 m, or a hero above it: the grab from the
+    // air), captured the end there with no entity, and the end stayed on the ground while the ped was swung round (the user, 2026-10-15).
+    bool onTarget(const wl::ConeQuery& q, bool hit, const RayHit& h) const {
+        if (!hit || !q.flag1) return hit;
+        const uint32_t target = q.entities[0];
+        if (!h.vehicle || !h.entity) return false;
+        if (isGta(target)) return (target & 0xffffff) < gtaEntities.size() && gtaEntities[target & 0xffffff] == h.entity;
+        return grabbed && h.entity == grabbed();
+    }
     uint32_t Sweep(const wl::ConeQuery& q, const Vec3& a, const Vec3& b, float radius) override {
         RayHit h{};
         if (!world) unreachable("a rope's collision query before assets() gave the World");
-        const bool hit = world->sweep(a, b, radius, h);
+        const bool hit = onTarget(q, world->sweep(a, b, radius, h), h);
         return query(q, hit, h);
     }
     uint32_t Ray(const wl::ConeQuery& q, const Vec3& a, const Vec3& b) override {
         RayHit h{};
         if (!world) unreachable("a rope's collision query before assets() gave the World");
-        const bool hit = world->ray(a, b, h);
+        const bool hit = onTarget(q, world->ray(a, b, h), h);
         return query(q, hit, h);
     }
     uint32_t Random() override { return msm2::anim::Xorshift128(rng); }
@@ -373,6 +388,8 @@ void WebRopes::assets(const msm2::WebLook& look, World& world) {
     std::memcpy(m_->m.render_block[0] + 0xa0, &knots, 4);
     m_->m.splat_asset[0] = int64_t(look.coneAssetId | (1ull << 63));  // negative: loaded
 }
+
+void WebRopes::grabbedVehicle(std::function<int()> vehicle) { m_->grabbed = std::move(vehicle); }
 
 const WebRopes::Cone* WebRopes::cone(uint32_t splat) const {
     if (splat == 0 || splat > kRopes || !m_->cones[splat - 1].live) return nullptr;
