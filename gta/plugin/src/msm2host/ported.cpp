@@ -122,8 +122,9 @@ constexpr float kHandBackGround = 0.3f;
 // Input actions (HeroButtonCache hashes).
 // The WAM peds' radius: the air melee's reach (HeroEnemyHalo's query: the largest range * 1.415 + 3, the swing kick's
 // 9 m range -> 15.7 m) rounded up.
-// [ours] The web strike's pick sees peds this much farther (rangedtarget.h kWebStrikeReachScale): the list the WAM and the pick share is widened for it.
-constexpr float kWamPedRadius = 16.0f * kWebStrikeReachScale;
+// [ours] The web strike's pick sees peds this much farther (rangedtarget.h kWebStrikeReachScale): the list the WAM and the pick share is widened for it (64 m: 16 m before
+// 2026-10-14, 32 m until 2026-10-15). Never below the air melee's own reach.
+constexpr float kWamPedRadius = kWebPedListRadius > 16.0f ? kWebPedListRadius : 16.0f;
 // [ours] The highest the hero may be, above the ground, for a held Triangle at a person to swing him (the web throw's state lowers the hero 10 m at most before it ends).
 constexpr float kAirYankHeight = 10.0f;
 // The TargetData set HTM vf12 and CombatTracker read (the actors targeting the hero): every living human ped (the user's
@@ -4553,10 +4554,14 @@ private:
         for (const WorldPed& p : peds) {
             const uint32_t handle = wam_->pedHandle(p.entity);
             const auto enemy = std::find_if(enemies_.begin(), enemies_.end(), [&](const WorldEnemy& e) { return e.entity == p.entity; });
-            if (!handle || enemy == enemies_.end()) continue;  // every enemy is a candidate (the user's rule); animals and peds the WAM does not list are not
+            // Every enemy is a candidate (the user's rule); animals and peds the WAM does not list are not. [ours] The enemy list reaches kEnemyRadius (50 m) and the pick 60 m
+            // (kWebStrikeReachScale): a ped listed farther out is a candidate too (the list holds no rider, World::peds).
+            const float dx = p.m.r[3].x - xf_.r[3].x, dy = p.m.r[3].y - xf_.r[3].y, dz = p.m.r[3].z - xf_.r[3].z;
+            const bool far = enemy == enemies_.end() && dx * dx + dy * dy + dz * dz > kEnemyRadius * kEnemyRadius;
+            if (!handle || (enemy == enemies_.end() && !far)) continue;
             HostRangedTarget::Ped r;
             r.entity = p.entity, r.handle = handle, r.m = p.m, r.velocity = p.velocity;
-            r.dead = p.dead, r.ragdoll = p.ragdoll, r.inAir = p.inAir, r.rider = enemy->rider;
+            r.dead = p.dead, r.ragdoll = p.ragdoll, r.inAir = p.inAir, r.rider = !far && enemy->rider;
             r.boundsY = wam_->boundsCenterHeight(wam_->actorOf(handle));
             r.targetFlags = PedTargetFlags(p);
             f.peds.push_back(r);

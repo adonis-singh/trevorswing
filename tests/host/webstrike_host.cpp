@@ -262,15 +262,15 @@ int main(int argc, char** argv) {
             Check(!r.threw && r.frames("synced_throw") == 0 && r.frames("web_whip") == 0 && r.frames("melee_synced") == 0 && idleAtEnd(r), name + ": no swing, no kick throw, no strike; back in the ground idle");
         }
     }
-    {  // 6. The reach (the user, 2026-10-14: "please increase the distance where I can web zip to others with triangle or swing them, the range is too little"). The plugin lists
-       //    the peds within 16 m x kWebStrikeReachScale of the hero (Ported's kWamPedRadius, honoured by this rig's PedWorld::peds) and MSM2's strike ranges (30 m) are scaled alike
-       //    (HostRangedTarget): a standing ped 31 m ahead, or 30 degrees off the camera's line, is picked by a tap and a hold, an unaware one by the traversal strike's pick (type 2)
-       //    too; 34 m is past the list.
-        const float list = 16.0f * kWebStrikeReachScale;
-        Check(list >= 32.0f, "the reach is at least twice the 16 m the pick had: the list's radius is " + std::to_string(list) + " m");
+    {  // 6. The reach (the user, 2026-10-14: "please increase the distance where I can web zip to others with triangle or swing them, the range is too little"; 2026-10-15: "still
+       //    too low"). The plugin lists the peds within kWebPedListRadius of the hero (Ported's kWamPedRadius, honoured by this rig's PedWorld::peds) and the enemies within 50 m
+       //    (kEnemyRadius, honoured by PedWorld::enemies; the pick takes a listed ped past it), and MSM2's strike ranges (30 m) are scaled alike (HostRangedTarget): a standing
+       //    ped up to 58 m ahead, or 30 degrees off the camera's line, is picked by a tap and a hold, an unaware one by the traversal strike's pick (type 2) too; 62 m is past the range.
+        const float list = kWebStrikeMsm2Range * kWebStrikeReachScale;
+        Check(list >= 60.0f && kWebPedListRadius > list, "the reach is 60 m, the list's radius " + std::to_string(kWebPedListRadius) + " m is past it");
         for (const bool aware : {true, false})
             for (const float deg : {0.0f, 30.0f})
-                for (const float dist : {31.0f, 34.0f}) {
+                for (const float dist : {31.0f, 45.0f, 55.0f, 58.0f, 62.0f, 70.0f}) {
                     const bool inside = dist < list;
                     for (const bool hold : {false, true}) {
                         PedWorld w;
@@ -294,6 +294,17 @@ int main(int argc, char** argv) {
                         Check(idleAtEnd(r), name + ": back in the ground idle");
                     }
                 }
+    }
+    if (std::getenv("WEBSTRIKE_HEIGHT")) {  // exploration: the hero's height per frame through a hold in the air
+        for (const float height : {4.0f, 8.0f, 12.0f, 40.0f}) {
+            PedWorld w;
+            w.ped[7].m = PedAt(0, 8);
+            Script sc = held;
+            sc.yFrames = 30, sc.frames = 800, sc.startHeight = height + 25.0f, sc.yFrom = 79;
+            const Result r = Run(argv, w, sc);
+            std::printf("height %.0f: %s\n", height, r.sequence().c_str());
+            for (size_t i = 60; i < r.heroHeight.size(); i += 6) std::printf("  f%zu h=%.2f\n", i, r.heroHeight[i]);
+        }
     }
     std::printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
     return g_fails != 0;

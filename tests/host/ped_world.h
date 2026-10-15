@@ -90,7 +90,7 @@ struct PedWorld final : World {
         out.clear();
         for (const auto& [id, p] : ped) {
             if (!p.listed) continue;
-            // As GtaWorld::peds: only the peds within `radius` of the hero (the plugin lists 16 m x kWebStrikeReachScale for the WAM and the pick).
+            // As GtaWorld::peds: only the peds within `radius` of the hero (the plugin lists kWebPedListRadius, 64 m, for the WAM and the pick).
             const float dx = p.m.r[3].x - center.x, dy = p.m.r[3].y - center.y, dz = p.m.r[3].z - center.z;
             if (std::sqrt(dx * dx + dy * dy + dz * dz) > radius) continue;
             WorldPed w;
@@ -108,10 +108,14 @@ struct PedWorld final : World {
             out.push_back(w);
         }
     }
-    void enemies(Vec3, float, std::vector<WorldEnemy>& out) override {
+    void enemies(Vec3 center, float radius, std::vector<WorldEnemy>& out) override {
         out.clear();
-        for (const auto& [id, p] : ped)
+        for (const auto& [id, p] : ped) {
+            // As GtaWorld::enemies: only the peds within `radius` (Ported's kEnemyRadius, 50 m).
+            const float dx = p.m.r[3].x - center.x, dy = p.m.r[3].y - center.y, dz = p.m.r[3].z - center.z;
+            if (std::sqrt(dx * dx + dy * dy + dz * dz) > radius) continue;
             if (p.listed && !p.dead) out.push_back({id, {p.m.r[3].x, p.m.r[3].y, p.m.r[3].z}, false, p.fighting || (struckFight && p.hits > 0)});
+        }
     }
     void hitPed(const PedHit& h) override {
         Ped& p = ped.at(h.entity);
