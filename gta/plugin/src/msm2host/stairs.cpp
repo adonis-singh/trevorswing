@@ -58,7 +58,15 @@ float StairSmoother::frame(const Frame& f, World& world) {
         heights[i + kSide] = h.pos.y;
         ray[i + kSide] = !got ? Miss : h.normal.y >= kMinNormalY ? Walkable : Steep;
     }
-    if (ray[kSide] != Walkable) return decay(dt);
+    if (ray[kSide] != Walkable) {
+        // Nothing walkable under him this frame (a riser's edge seen edge on, 1 frame in 70 live at a sprint): the lift stays for kHold s, as it does
+        // after the last stairs; decaying at once took 24 % of it in a frame, a step of 3 cm in the drawn body.
+        if (sinceStairs_ + dt <= kHold) {
+            sinceStairs_ += dt;
+            return lift_;
+        }
+        return decay(dt);
+    }
     const float under = heights[kSide];
     debug_.under = under;
     // From the ray under him outward each way: kMissed misses in a row (a void, or a drop below the reach; a single miss is a ray down
