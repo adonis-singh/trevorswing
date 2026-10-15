@@ -158,3 +158,6 @@ screw weapon grab, just person grab imo
   would have fallen to the kick throw); MSM2's Web Whip of the weapon is behind `g_weaponWhip` (off), on only in its tests. Live [run, arm1 / arm2]: web_line_fire
   50, web_whip 176 (the person's spin; the weapon whip is 113), the ped dead at 2.20 s.
 - P2 stairs round two and P3's fallback / the Triangle reach (claude-stairs2, claude-yankrange): merged with lead reviews in their logs.
+
+## Verbatim (the user, 2026-10-15, fifth play session, on main c37aa1a5e)
+two things: the range for grabbing and swinging is still too low. also when I do that in the air, lets say I jump off a ledge and then do the swing thing, it should play it mid air, frozen for a moment. also i cant really do it on helis in the real game since they're so high up. make it easier to get helis with this and think about how it looks when i'm on the ground and it do that to something so high above me
