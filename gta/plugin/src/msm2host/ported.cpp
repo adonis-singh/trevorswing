@@ -1949,7 +1949,7 @@ private:
     // 0.034 s from 30 degrees on (the instance's phase then runs 0.745 of a cycle a frame at its clock's cap of 1.5), and the hero's legs strobe
     // at 60 Hz. MSM2's own maps never have a run-able slope that steep. The baked clips carry no slope pose (the bake's grids are X and Lean).
     void stairSlopeVar() {
-        if (!stairs_.onStairs() || move_ != Move::Ground) return;
+        if (!g_stairsPhase || !stairs_.onStairs() || move_ != Move::Ground) return;
         msm2::animgraph::Graph& g = anim_.heroGraph();
         g.SetVar(kSlopeVar, std::clamp(g.Var(kSlopeVar), -StairSmoother::kStairSlope, StairSmoother::kStairSlope));
     }

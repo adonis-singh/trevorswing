@@ -6,6 +6,7 @@
 namespace msm2host {
 
 bool g_stairsSlope = true;
+bool g_stairsPhase = true;
 
 float StairSmoother::decay(float dt) {
     sinceStairs_ += dt;
