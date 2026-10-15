@@ -28,10 +28,14 @@
 namespace msm2host {
 
 // [ours] How much farther than MSM2's own the web strike's pick reaches (the user, 2026-10-14, after a play session: "please increase the distance where I can web zip to
-// others with triangle or swing them, the range is too little"). It multiplies (1) the web strike's pick range read from the install's HeroRangedTargetUserConfig
-// (DefaultRangesXZ / Y: WebStrikeRange, 30 m) where HostRangedTarget loads it (the constructor's reachScale: Ported passes this), and (2) the radius of the peds the host lists for the WAM and the pick, Ported's kWamPedRadius (16 m: the pick could not see a ped
-// farther than that, whatever the config said). The reach then is the list's radius, 32 m; MSM2's ranges (60 m) stay above it.
+// others with triangle or swing them, the range is too little"; 2026-10-15: "the range for grabbing and swinging is still too low"). It multiplies (1) the web strike's pick range
+// read from the install's HeroRangedTargetUserConfig (DefaultRangesXZ / Y: WebStrikeRange, 30 m) where HostRangedTarget loads it (the constructor's reachScale: Ported passes
+// this), and (2) with kWebStrikeMsm2Range gives the radius of the peds the host lists for the WAM and the pick (kWebPedListRadius): the pick cannot see a ped the list lacks,
+// whatever the config says. The reach is 30 m x 2 = 60 m (it was 31 m, the list's 32 m, after the first change; MSM2's own is 30 m).
 inline constexpr float kWebStrikeReachScale = 2.0f;
+inline constexpr float kWebStrikeMsm2Range = 30.0f;  // the install's WebStrikeRange (read at run time; this only sizes the list)
+// [ours] The peds Ported lists for the WAM and the pick: the pick's range and a margin for a ped's height (the list is a 3-D radius, the pick's ranges are XZ and Y).
+inline constexpr float kWebPedListRadius = kWebStrikeMsm2Range * kWebStrikeReachScale + 4.0f;
 
 class HostRangedTarget final : public WamRanged {
 public:
