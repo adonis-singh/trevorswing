@@ -37,8 +37,8 @@ MSM2's default layout. Marked (ours) where MSM2 has no such move.
 | Triangle + Circle | finisher (always available) |
 | R1 | web shot. Three shots web a person up: stuck to a wall if one is behind him, otherwise wrapped and down |
 | Tap Triangle at a person | web strike: he zips to him and kicks (someone who has not seen him: the attack from behind) |
-| Hold Triangle at a person, up to about 30 m away (a third of a second or longer; you may let go then) | he is swung round Trevor on the web and thrown where the camera looks (ours on MSM2's animation). Armed or not, the same |
-| Hold Triangle at a car (6 to 10 m, looking at it) | the car is swung round on the web and thrown; let go early for a shorter spin (ours) |
+| Hold Triangle at a person, up to about 60 m away (a third of a second or longer; you may let go then) | he is swung round Trevor on the web and thrown where the camera looks (ours on MSM2's animation). Armed or not, the same. In the air the same: Trevor hangs where he is for the whole move, then falls on |
+| Hold Triangle at a car (up to 60 m, near the middle of the picture), or at a helicopter or plane (up to about 170 m, anywhere in the upper half of the picture: tilt the camera up toward it) | it is pulled in along the web (a far one takes up to 1.4 s), swung round Trevor and thrown; let go early for a shorter spin (ours). In the air the same, with Trevor hanging in mid-air; a car must be nearer the middle of the picture there, because Triangle is also the wings |
 
 ## Back to GTA
 
