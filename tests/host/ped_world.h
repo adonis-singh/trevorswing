@@ -16,6 +16,7 @@
 #include "enemy.h"
 #include "webblanket.h"
 #include "msm2/assets.h"
+#include "msm2/web_look.h"
 #include "msm2/webline.h"
 #include "mxcsr.h"
 #include "ported.h"
@@ -265,6 +266,20 @@ struct Result {
     int shellFirst = -1, shellLast = -1;  // the first and the last frame a web shell is drawn whole (webblanket.h: a sheet drawn uncut)
     int maxLines = 0;         // ropes held at once during the line fire
     std::vector<Line> lines;  // the ropes held in the line fire's last frame
+    // Script::look: every live rope of every frame (held or let go) and where the first ped and the hero were after it.
+    struct RopeFrame {
+        std::string state;
+        Vec3 hero{}, ped{};
+        struct Rope {
+            int slot;
+            uint32_t entity, joint;
+            bool released;
+            Vec3 far, captured;
+            bool wasCaptured;
+        };
+        std::vector<Rope> ropes;
+    };
+    std::vector<RopeFrame> ropeLog;
     int pedHits = 0;
     // The first frame the ped is dead to MSM2 (GTA's death, or doomed by a hit under the one-hit rule): the hero's state then and the frames spent in it; "" alive to the end.
     std::string deathState;
@@ -344,6 +359,9 @@ struct Script {
     // A gunman's ranged attack on the hero as GtaThreats::frame posts it (ped 7 as the attacker, 6 m ahead): registered at threatAt, listed on screen every frame to
     // threatHit, where its shot lands (Hit and End). dodgeAt: B (the dodge) down for four frames from this frame.
     int threatAt = -1, threatHit = -1, dodgeAt = -1;
+    // The web drawer's assets (Host::init): the end cone and the World the ropes' end rays hit. Without them a rope casts no end ray and a line can never meet a body or the
+    // floor, as it does in GTA; on, Result::ropeLog holds every live rope of every frame.
+    const msm2::WebLook* look = nullptr;
 };
 
 inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
@@ -351,6 +369,7 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
     GraphSwingAnim anim(argv[2], argv[3], "peter");
     HostEnemies enemies(argv[2], argv[3], argv[4]);
     auto traversal = makePorted(argv[1], anim);
+    if (sc.look) traversal->webs().assets(*sc.look, world);
     traversal->setGuests(&enemies);
     g_oneHit = sc.oneHit;
     Seed seed{{0, kPedOrigin + sc.startHeight, 0}, {}, {0, 0, 1}, kCamera, 0.0f, 0.0f};
@@ -452,6 +471,16 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
                 hands[i] = {h, h, h, h};
             }
             out.webs->update(hands, kDt);
+            if (sc.look) {
+                Result::RopeFrame rf;
+                rf.state = last;
+                rf.hero = {out.pos.x, out.pos.y - kPedOrigin, out.pos.z};
+                if (!world.ped.empty()) rf.ped = {world.ped.begin()->second.m.r[3].x, world.ped.begin()->second.m.r[3].y, world.ped.begin()->second.m.r[3].z};
+                out.webs->forEachLive([&](const msm2::webline::Rope& rope) {
+                    rf.ropes.push_back({rope.slot, rope.far_entity, rope.far_joint, (rope.flags & 2) != 0, rope.far_world, rope.cap_world, rope.captured != 0});
+                });
+                r.ropeLog.push_back(std::move(rf));
+            }
             if (last == "web_line_fire") {
                 r.lines.clear();
                 out.webs->forEachLive([&](const msm2::webline::Rope& rope) {
