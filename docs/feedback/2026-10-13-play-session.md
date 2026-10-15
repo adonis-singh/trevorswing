@@ -176,3 +176,8 @@ also really annoying that when I web zip attack some peds, they get hit and it m
 - Found on the way: the machine was rebooted on 2026-10-15 and the merge loop (tmux `merge`) did not come back: main had not moved since c37aa1a5e; restarted
   (`systemd-run --user --scope -q --slice=swarm.slice tmux new -d -s merge tools/merge_loop.sh`). And a kept harness game died with its boot's unit when no tmux
   server existed before it: gta.sh now starts the tmux server in its own scope (facac5b8d).
+
+## Verbatim (the user, 2026-10-15, on clips 19 and 20)
+19 is good. in 20, it highlights an important issue ive seen in other places too. the webs attached to the ground, not to the subject. this also happens when I'm very close to the target, it attaches web to the ground next to them, not on them but it still does the whole swing and looks weird
+
+- ACCEPTED: 19 (the helicopter grab). P11: the grab's web lines end on the ground beside the target (from above, as in 20, and at close range); worker claude-weblineend.
