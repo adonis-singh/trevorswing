@@ -433,8 +433,7 @@ So the feet are in the treads far less than before (341 -> 64, 314 -> 125, 198 -
 - Strobing (the headline), 12 consecutive 60 fps frames of the long stairs, walk, cropped on him (`out/strip12_old.png`, `strip12_new.png`; both rows in `out/both6.png`): before (st5), the legs are in a different pose in
   every frame (feet together, left leg lifted, right leg lifted, ...: not a stride); after (st18), consecutive frames are nearly identical and the legs move a little at a time. This is the flicker the user saw.
 - Contact sheets of `sbs_legion_up_jog` and `sbs_long_up_run` (12 frames across each, GTA's own Trevor left, hosted right): the hosted hero climbs in an even stride, the camera is steady behind and above him.
-  The hosted hero is larger in the picture (MSM2's follow camera sits closer than GTA's). At the start of `sbs_long_up_run` the hosted camera is close behind him for the first frames (the camera easing out after the teleport, as I read the
-  numbers; not examined further) .
+  The hosted hero is larger in the picture (MSM2's follow camera sits closer than GTA's). At the start of `sbs_long_up_run` the hosted camera is close behind him for the first frames (I did not look into it: unexamined; it is at the run's start, before the staircase).
 - The camera's pull-in: `out/cam_pop_s285_down.png` (12 consecutive frames from the pop at game frame 14215 of s285_down_s0.61_host): the camera stands on the top landing behind a wall, and a grey ledge (the landing's edge) in the
   foreground rises in the picture over the last frames: a jump of the picture, not of the body.
 I could not watch video as video: I read consecutive frames and strips. "Full speed and quarter speed" below means the frames of the recordings at 60 fps one after the other, and `sbs_legion_down_jog_q.mp4` (4x slower).
@@ -444,14 +443,14 @@ I could not watch video as video: I read consecutive frames and strips. "Full sp
 1. **The camera's pull-in at a landing's edge, going down** (not fixed). s285 down walk: at game frame 14215 the camera moves 0.348 m in one frame, then 0.28, 0.24, 0.2, 0.16 ... (camera height acceleration 60 mm against GTA's own 2.6);
    long stairs down walk: 0.152 m at frame 19665 (23.5 mm, own 9.9); zig up 285,-300: 0.535, 0.448, 0.384, 0.330, then **1.025 m in one frame** (frame 21897, 202 mm, own 8.2). Legion and every climb: none (1 .. 3 mm).
    Cause [run: the offline replay of the s285 down walk, tse_game with a print in the camera's collision line, `data/scratch/claude-stairs4/off/dn2.err`; the ported camera's CameraCollisionLine_Query]: the camera stands against a wall at the back
-   of the top landing, 4.2 m behind him (boom 4.5 m, sphere 0.25 m). He walks down, the camera's height falls 12 mm a frame with his; at game frame 191 the sphere's bottom crosses the landing's top face at its edge (landing at 52.969,
+   of the top landing, 4.2 m behind him (boom 4.5 m, sphere 0.25 m). He walks down, the camera's height falls 12 mm a frame with his; at offline row 191 the sphere's bottom crosses the landing's top face at its edge (landing at 52.969,
    camera centre 53.218 - 0.25 = 52.968, 2 mm into it) and the sweep that had no hit now has one at 1.685 m: the boom is shortened by 2.5 m in one frame, and MSM2's own ease (about 17 % a frame) takes it in over ten frames.
    That is the ported camera doing what it does at an edge in the way of its boom; MSM2's maps have ramps, not a landing and a drop. GTA's own camera never does.
    What I tried [run, offline, then dropped]: a display filter on `Output::camera` that follows the ported camera outward at once and inward at most 1.5 m/s while he is on stairs, along the same line from him, only while the sphere (0.1 m) sweep from the
    ported camera to the drawn one is free. It smoothed the first 12 frames (steps 0.055 m instead of 0.39 .. 0.08) and then jumped 1.375 m at frame 208, when the edge crosses the line of sight itself (0.15 m lower than the sphere's graze, 12 frames later at this speed): the
    way is blocked and the camera has to be where the ported one is. A camera that does not snap there has to start moving before the edge reaches the boom (anticipation: e.g. sweeps with larger spheres, or a boom that shortens with the height drop) and that is a
    change to the ported camera's behaviour on all geometry; I did not ship a filter that moves the jump. Not done.
-2. **The sprint and the long run's camera** (10 .. 22 mm against 6 .. 9): the camera's own motion at 5 .. 10 m/s; no pops (largest step per frame 0.09 .. 0.1 m at 5 .. 10 m/s of travel).
+2. **The sprint and the long run's camera** (10 .. 22 mm against 6 .. 9): the camera's own motion at 5 .. 10 m/s of travel; not examined frame by frame.
 3. **The body at a run down 285,-300** (pelvis acceleration p99 43 mm against GTA's 8.6 at 2.5 m/s, head screen y 17.7 px against 1.45): the next section.
 
 ## Round three, last change (this round): the descent at a jog or run [ours]
