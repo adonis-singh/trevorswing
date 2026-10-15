@@ -1,0 +1,336 @@
+#!/usr/bin/env python3
+"""The web grab (Triangle held at a person or a vehicle) as a session script: its reach, the grab in the air and a helicopter high above
+(session.py [--attach] --owner X grab_check.py MODE [options]); docs/log/claude-grab.md.
+
+  reach   --kind ped|car --dists 20,30,45,60,70 [--deg 0,20] [--press hold|tap]
+          for each distance (and angle off Trevor's heading, to his right), a standing ped (or a frozen car) is put there on open ground, Y is pressed and the hero's
+          states are read from the csv: whether the grab took (web_whip), the strike (web_rush_to_melee / traversal_strike_flight) or nothing.
+  air     --height 10,20,40 --kind ped|car [--dist D]
+          Trevor is put H metres up, falls (the host takes the fall on a short RT), Y is held at a ped/car on the ground D metres ahead (default H, 50 for 40):
+          prints his height row by row through web_whip.
+  heli    --up 30,60,100 --ahead 60 [--side 0] [--model maverick] [--video] [--sound]
+          a helicopter with a pilot hovers --up m above the ground --ahead m ahead (--side to his right); Y is held (the right stick turns the camera up with --look).
+
+Prints one line per trial; the per-frame csv of each trial is kept in $TS_SESSION_DIR (trial_NN.csv, trial_NN_world.csv).
+--video: the game's video (capture.py), --sound: with the game's sound; per trial, for air and heli.
+"""
+import argparse
+import csv
+import math
+import os
+import shutil
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import audio
+import gtactl as g
+
+HARNESS = Path(__file__).resolve().parent
+SDIR = Path(os.environ.get("TS_SESSION_DIR", HARNESS.parent.parent / "data/scratch/claude-grab/session"))
+SDIR.mkdir(parents=True, exist_ok=True)
+HOSTED_AUDIO_LAG_US = -25_000  # combat_check.py: the hosted sounds sit this far before their csv rows
+
+# Open ground to try, (x, y, z, heading): Los Santos airport. A candidate is accepted when a chest-high ray 90 m ahead finds nothing.
+SPOTS = [(-1450.0, -2860.0, 13.95, 60.0), (-1750.0, -2830.0, 13.95, 240.0), (-1150.0, -3150.0, 13.95, 150.0), (1050.0, 3050.0, 40.0, 100.0)]
+
+
+def native(name: str, ret: str, *args: str) -> str:
+    return g.send(f"native {name} {ret} " + " ".join(args))
+
+
+def fwd(h: float) -> tuple[float, float]:
+    """GTA heading (degrees, counter-clockwise from +y) to a forward vector."""
+    r = math.radians(h)
+    return -math.sin(r), math.cos(r)
+
+
+def right(h: float) -> tuple[float, float]:
+    r = math.radians(h)
+    return math.cos(r), math.sin(r)
+
+
+def ground(x: float, y: float, z: float) -> float:
+    r = g.parse(g.send(f"ray {x:.2f} {y:.2f} {z + 60:.2f} {x:.2f} {y:.2f} {z - 60:.2f}"))
+    return float(r["pos"].split(",")[2]) if r.get("hit") == "1" else z
+
+
+def clear_scene() -> None:
+    for row in g.send("peds 120").split(";"):
+        if row.split(":")[0].isdigit():
+            g.send(f"delete {row.split(':')[0]}")
+    for row in g.send("vehicles 150").split(";"):
+        if row.split(":")[0].isdigit():
+            g.send(f"delete {row.split(':')[0]}")
+
+
+def host_idle(timeout: float = 40.0) -> bool:
+    end = time.time() + timeout
+    while time.time() < end:
+        if " state=idle " in g.send("swing") + " ":
+            return True
+        time.sleep(0.4)
+    return False
+
+
+def open_spot() -> tuple[float, float, float, float]:
+    """The first of SPOTS with nothing at chest height 90 m ahead (the camera behind him sees it all)."""
+    for x, y, z, h in SPOTS:
+        g.send(f"tp {x} {y} {z + 1} {h}", 90)
+        time.sleep(3.0)
+        st = g.parse(g.send("state"))
+        px, py, pz = (float(v) for v in st["pos"].split(","))
+        fx, fy = fwd(h)
+        r = g.parse(g.send(f"ray {px:.2f} {py:.2f} {pz + 0.5:.2f} {px + fx * 90:.2f} {py + fy * 90:.2f} {pz + 0.5:.2f}"))
+        if r.get("hit") != "1":
+            return px, py, pz - 1.0, h
+        print(f"spot {x},{y}: blocked at {r['pos']}")
+    raise RuntimeError("grab_check: no open spot")
+
+
+def place(spot: tuple[float, float, float, float], extra_z: float = 0.0) -> tuple[float, float, float, float]:
+    x, y, z, h = spot
+    g.send(f"tp {x:.2f} {y:.2f} {z + 1 + extra_z:.2f} {h}", 90)
+    g.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+    return x, y, z, h
+
+
+def spawn_ped(x: float, y: float, z: float, h: float) -> int:
+    ped = int(g.parse(g.send(f"spawn_ped a_m_y_skater_01 {x:.2f} {y:.2f} {z + 0.5:.2f} {h:.1f}", 60))["ped"])
+    g.send(f"native TASK_STAND_STILL v i:{ped} i:60000")
+    return ped
+
+
+def spawn_car(x: float, y: float, z: float, h: float) -> int:
+    veh = int(g.parse(g.send(f"spawn_vehicle sultan {x:.2f} {y:.2f} {z + 0.5:.2f} {h:.1f}", 60))["vehicle"])
+    time.sleep(0.8)
+    g.send(f"native FREEZE_ENTITY_POSITION v i:{veh} b:1")
+    return veh
+
+
+def read_csv(name: str) -> list[dict]:
+    return list(csv.DictReader(open(g.CTL / name)))
+
+
+def states(rows: list[dict]) -> str:
+    out: list[list] = []
+    for r in rows:
+        if not out or out[-1][0] != r["host"]:
+            out.append([r["host"], 0])
+        out[-1][1] += 1
+    return " ".join(f"{s}:{n}" for s, n in out)
+
+
+def keep(trial: int) -> None:
+    for src, dst in (("combat.csv", f"trial_{trial:02d}.csv"), ("combat_world.csv", f"trial_{trial:02d}_world.csv")):
+        if (g.CTL / src).exists():
+            shutil.copy(g.CTL / src, SDIR / dst)
+
+
+class Cap:
+    """The game's video (and sound) of one trial, as combat_check.py records it."""
+
+    def __init__(self, name: str, sound: bool) -> None:
+        self.name = name
+        gs = subprocess.run([str(HARNESS / "gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
+        self.proc = subprocess.Popen([sys.executable, str(HARNESS.parent.parent / "harness/capture.py"), gs, str(SDIR / f"{name}.mkv"), str(SDIR / f"{name}_frames.csv")],
+                                     stdout=subprocess.PIPE, text=True)
+        if self.proc.stdout.readline().strip() != "capturing":
+            raise RuntimeError("grab_check: the video capture did not start")
+        self.snd = audio.Recorder(SDIR / f"{name}.wav").start() if sound else None
+
+    def stop(self) -> None:
+        self.proc.send_signal(signal.SIGINT)
+        self.proc.wait(timeout=30)
+        n = self.name
+        if self.snd:
+            self.snd.stop()
+            raw0 = int(next(csv.DictReader(open(SDIR / f"{n}_frames.csv")))["raw_ns"]) // 1000
+            at = (raw0 - self.snd.start_raw_us + HOSTED_AUDIO_LAG_US) / 1e6
+            subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(SDIR / f"{n}.mkv"), *(["-ss", f"{at:.3f}"] if at >= 0 else ["-itsoffset", f"{-at:.3f}"]),
+                            "-i", str(SDIR / f"{n}.wav"), "-map", "0:v", "-map", "1:a", "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", str(SDIR / f"{n}_av.mkv")], check=True)
+
+
+def press(secs: float, tail: float, look: str = "") -> None:
+    """Y down for secs (the right stick on look's RX/RY/FROM/TO steps meanwhile), then tail more seconds."""
+    steps = [tuple(float(v) for v in s.split("/")) for s in look.split(",") if s]
+    t0 = time.time()
+    last = None
+    while time.time() - t0 < max([secs] + [s[3] for s in steps]):
+        t = time.time() - t0
+        rx = sum(s[0] for s in steps if s[2] <= t < s[3])
+        ry = sum(s[1] for s in steps if s[2] <= t < s[3])
+        cur = ("Y" if t < secs else "", rx, ry)
+        if cur != last:
+            g.send(f"pad buttons=Y rx={rx} ry={ry}" if cur[0] else f"pad rx={rx} ry={ry}")
+            last = cur
+        time.sleep(0.01)
+    g.send("pad off")
+    time.sleep(tail)
+
+
+def mode_reach(a: argparse.Namespace) -> None:
+    spot = open_spot()
+    trial = 0
+    for deg in [float(v) for v in a.deg.split(",")]:
+        for dist in [float(v) for v in a.dists.split(",")]:
+            trial += 1
+            clear_scene()
+            x, y, z, h = place(spot)
+            if not host_idle():
+                print(f"{a.kind} {dist:g} m {deg:g} deg: the host did not take Trevor")
+                continue
+            time.sleep(1.5)
+            fx, fy = fwd(h - deg)  # deg to his right
+            tx, ty = x + fx * dist, y + fy * dist
+            tz = ground(tx, ty, z)
+            obj = spawn_ped(tx, ty, tz, (h + 180) % 360) if a.kind == "ped" else spawn_car(tx, ty, tz, (h + 90) % 360)
+            time.sleep(1.0)
+            g.send("log combat")
+            press(0.12 if a.press == "tap" else a.hold, 3.5 if a.press == "tap" else 4.5)
+            g.send("log off")
+            rows = read_csv("combat.csv")
+            seq = states(rows)
+            took = "WHIP" if "web_whip" in seq else "strike" if ("web_rush" in seq or "traversal_strike" in seq) else "line fire only" if "web_line_fire" in seq else "nothing"
+            dead = native("IS_PED_DEAD_OR_DYING", "b", f"i:{obj}", "b:1") if a.kind == "ped" else "-"
+            print(f"REACH {a.kind} {dist:g} m {deg:g} deg {a.press}: {took}; {seq}; target dead {dead}", flush=True)
+            keep(trial)
+            g.send(f"delete {obj}")
+    g.send("pad off")
+
+
+def fall_enter() -> None:
+    """In the air after a teleport the host takes Trevor on a short RT press (Host::gtaFrameTraversal); the press is let go at once."""
+    t0 = time.time()
+    while time.time() - t0 < 6:
+        s = g.parse(g.send("state"))
+        if s.get("in_air") == "1" or s.get("falling") == "1":
+            break
+        time.sleep(0.02)
+    time.sleep(0.4)
+    g.send("pad rt=1")
+    time.sleep(0.12)
+    g.send("pad off")
+
+
+def mode_air(a: argparse.Namespace) -> None:
+    spot = open_spot()
+    trial = 0
+    for height in [float(v) for v in a.height.split(",")]:
+        trial += 1
+        clear_scene()
+        x, y, z, h = place(spot)
+        host_idle()
+        dist = a.dist if a.dist else (50.0 if height > 30 else height)
+        fx, fy = fwd(h)
+        tx, ty = x + fx * dist, y + fy * dist
+        tz = ground(tx, ty, z)
+        obj = spawn_ped(tx, ty, tz, (h + 180) % 360) if a.kind == "ped" else spawn_car(tx, ty, tz, (h + 90) % 360)
+        time.sleep(1.0)
+        cap = Cap(f"air_{a.kind}_{int(height)}", a.sound) if a.video else None
+        g.send("log combat")
+        g.send(f"tp {x:.2f} {y:.2f} {z + 1 + height:.2f} {h}", 90)
+        g.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+        fall_enter()
+        time.sleep(0.15)
+        press(a.hold, 6.0, a.look)
+        g.send("log off")
+        if cap:
+            cap.stop()
+        rows = read_csv("combat.csv")
+        seq = states(rows)
+        zs = [(i, float(r["z"])) for i, r in enumerate(rows) if r["host"] == "web_whip"]
+        if zs:
+            i0 = zs[0][0]
+            print(f"AIR {a.kind} {height:g} m dist {dist:g}: {seq}")
+            print(f"   z in web_whip: first {zs[0][1]:.2f} last {zs[-1][1]:.2f} min {min(v for _, v in zs):.2f} max {max(v for _, v in zs):.2f}; z 10 rows before {float(rows[max(0, i0 - 10)]['z']):.2f}", flush=True)
+        else:
+            print(f"AIR {a.kind} {height:g} m dist {dist:g}: NO web_whip: {seq}", flush=True)
+        keep(trial)
+        g.send(f"delete {obj}")
+        time.sleep(2.0)
+        host_idle(20)
+
+
+def mode_heli(a: argparse.Namespace) -> None:
+    spot = open_spot()
+    trial = 0
+    for up in [float(v) for v in a.up.split(",")]:
+        trial += 1
+        clear_scene()
+        x, y, z, h = place(spot)
+        host_idle()
+        fx, fy = fwd(h)
+        rx, ry = right(h)
+        hx, hy = x + fx * a.ahead + rx * a.side, y + fy * a.ahead + ry * a.side
+        hz = z + up
+        heli = int(g.parse(g.send(f"spawn_vehicle {a.model} {hx:.2f} {hy:.2f} {hz:.2f} {(h + 180) % 360:.1f}", 90))["vehicle"])
+        time.sleep(1.0)
+        pilot = int(g.parse(g.send(f"spawn_ped_in_vehicle s_m_y_pilot_01 {heli} -1", 60))["ped"])
+        native("SET_HELI_BLADES_FULL_SPEED", "v", f"i:{heli}")
+        native("SET_VEHICLE_ENGINE_ON", "v", f"i:{heli}", "b:1", "b:1", "b:0")
+        # hover at the spot (mission 4 = go to; speed 5, radius 5)
+        native("TASK_HELI_MISSION", "v", f"i:{pilot}", f"i:{heli}", "i:0", "i:0", f"f:{hx:.2f}", f"f:{hy:.2f}", f"f:{hz:.2f}", "i:4", "f:5.0", "f:5.0", f"f:{(h + 180) % 360:.1f}", "i:-1", "i:-1", "f:0", "i:0")
+        time.sleep(3.0)
+        e = g.parse(g.send(f"entity {heli}"))
+        print(f"heli {heli} at {e['pos']} (wanted {hx:.1f},{hy:.1f},{hz:.1f})", flush=True)
+        cap = Cap(f"heli_{int(up)}_{int(a.ahead)}", a.sound) if a.video else None
+        g.send("log combat")
+        press(a.hold, a.tail, a.look)
+        g.send("log off")
+        if cap:
+            cap.stop()
+        rows = read_csv("combat.csv")
+        seq = states(rows)
+        e2 = g.parse(g.send(f"entity {heli}")) if native("DOES_ENTITY_EXIST", "b", f"i:{heli}") == "1" else {"pos": "gone"}
+        took = "WHIP" if "web_whip" in seq else "no grab"
+        print(f"HELI up {up:g} ahead {a.ahead:g} side {a.side:g}: {took}; {seq}; heli now at {e2['pos']}; throw {g.send('web_throw')}", flush=True)
+        keep(trial)
+        time.sleep(3.0)
+        for ent in (pilot, heli):
+            g.send(f"delete {ent}")
+        time.sleep(1.0)
+        host_idle(30)
+    g.send("pad off")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    sub = ap.add_subparsers(dest="mode", required=True)
+    r = sub.add_parser("reach")
+    r.add_argument("--kind", default="ped", choices=["ped", "car"])
+    r.add_argument("--dists", default="20,30,45,60,70")
+    r.add_argument("--deg", default="0")
+    r.add_argument("--press", default="hold", choices=["hold", "tap"])
+    r.add_argument("--hold", type=float, default=0.6)
+    r2 = sub.add_parser("air")
+    r2.add_argument("--kind", default="ped", choices=["ped", "car"])
+    r2.add_argument("--height", default="10,20,40")
+    r2.add_argument("--dist", type=float, default=0.0)
+    r2.add_argument("--hold", type=float, default=0.6)
+    r2.add_argument("--look", default="", help="RX/RY/FROM/TO steps of the right stick, seconds from the press")
+    r2.add_argument("--video", action="store_true")
+    r2.add_argument("--sound", action="store_true")
+    r3 = sub.add_parser("heli")
+    r3.add_argument("--up", default="30,60,100")
+    r3.add_argument("--ahead", type=float, default=60.0)
+    r3.add_argument("--side", type=float, default=0.0)
+    r3.add_argument("--model", default="maverick")
+    r3.add_argument("--hold", type=float, default=3.0)
+    r3.add_argument("--tail", type=float, default=5.0)
+    r3.add_argument("--look", default="", help="RX/RY/FROM/TO steps of the right stick, seconds from the press")
+    r3.add_argument("--video", action="store_true")
+    r3.add_argument("--sound", action="store_true")
+    a = ap.parse_args()
+    g.send("play 1")
+    g.send("god 1")
+    g.send("one_hit 1")
+    g.send("maxwanted 0")
+    g.send("hud 0")
+    {"reach": mode_reach, "air": mode_air, "heli": mode_heli}[a.mode](a)
+
+
+if __name__ == "__main__":
+    main()
