@@ -166,3 +166,6 @@ two things: the range for grabbing and swinging is still too low. also when I do
 Stairs still look extremely buggy/snappy in a way that might be hard to see in stills, but its very obvious in continious video
 
 - P2 round three: worker claude-stairs3, measured against GTA's own Trevor on the same stairs and judged on continuous video, not on stills or the ped's origin.
+
+## Verbatim (the user, 2026-10-15)
+also really annoying that when I web zip attack some peds, they get hit and it makes the satisfying noise, but they only die like a few seconds later, they just crumple over after getting into a fighting pose. its funny but not what i want
