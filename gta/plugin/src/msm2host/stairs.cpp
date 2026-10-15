@@ -148,7 +148,7 @@ float StairSmoother::frame(const Frame& f, World& world) {
     // Where he is drawn now, moved toward the mean (below full weight, toward the mover's own height).
     const float drawn = prevY + lift_;
     grade_ += (std::clamp((f.feet.y - prevY) / std::fmax(run, 1e-4f), -1.0f, 1.0f) - grade_) * (1.0f - std::exp(-dt / kClimbFollow));
-    const float raiseTo = g_stairsRaise * std::clamp(grade_, 0.0f, 1.0f);
+    const float raiseTo = grade_ > 0.0f ? g_stairsRaise * std::min(grade_, 1.0f) : kDescendRaise * std::min(-grade_, 1.0f);
     raise_ += std::clamp(raiseTo - raise_, -kRaiseRate * dt, kRaiseRate * dt);
     const float goal = f.feet.y + weight * eased * (mean + raise_ - f.feet.y);
     const float follow = std::clamp(kFollowDistance / speed, kFollowMin, kFollowMax);

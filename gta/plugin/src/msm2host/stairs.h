@@ -53,7 +53,9 @@ public:
     // down): the toes are ahead of the body over higher treads, and the ramp through the treads' middles with GTA's flat-ground clips (no leg IK) puts
     // the lower toe a median 8 .. 15 cm into the treads (GTA's own Trevor: 7 .. 9 cm over). Swept live on the long stairs (grade 0.5, 0.14 m brought the
     // lower toe to +4 cm median) and 285,-300 (grade 0.73, 0.10 m left -6 cm): 0.28 m per unit of grade.
-    static constexpr float kClimbFollow = 0.15f, kClimbRaise = 0.28f;
+    // Going down the body is raised by kDescendRaise per unit of grade: the trailing toe is over the tread above the body's ramp (the lower toe a
+    // median 0 .. 2 cm over the tread, 35 % of the frames more than 5 cm into it; GTA's own Trevor 5 .. 11 cm over, never in).
+    static constexpr float kClimbFollow = 0.15f, kClimbRaise = 0.28f, kDescendRaise = 0.12f;
     // The raise comes and goes no faster than this (m/s: 4 mm a frame, under the walk's own climb of 6 mm): faster it is a step at a staircase's entry.
     static constexpr float kRaiseRate = 0.25f;
     // The weight of the smoothed height by horizontal speed (m/s): none below kStill, all from kMoving.
