@@ -244,7 +244,7 @@ struct WebRopes::Impl final : wl::RopeCalls, wl::ConeCalls {
     // it. Before, the sweep through the ped's centre (2 m past it) met the ground whenever the line pointed steeply down (a ped within about 2 m, or a hero above it: the grab from the
     // air), captured the end there with no entity, and the end stayed on the ground while the ped was swung round (the user, 2026-10-15).
     bool onTarget(const wl::ConeQuery& q, bool hit, const RayHit& h) const {
-        if (!hit || !q.flag1) return hit;
+        return hit;  // TEMP
         const uint32_t target = q.entities[0];
         if (!h.vehicle || !h.entity) return false;
         if (isGta(target)) return (target & 0xffffff) < gtaEntities.size() && gtaEntities[target & 0xffffff] == h.entity;
