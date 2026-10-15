@@ -54,9 +54,9 @@ public:
     void carryThrow(int entity, GVec velocity);
     void carryDrop(int entity);
     int carried() const { return carried_; }  // the vehicle on the web now, 0 without
-    // The vehicle the camera looks at for the web throw (vehiclepick.h: a car within 60 m and 20 degrees of the view axis, an aircraft within 170 m and 40 degrees),
-    // not the one `hero` is in; 0 without. `eye` the camera's position, `dir` its forward.
-    static int aimedVehicle(int hero, GVec eye, GVec dir);
+    // The vehicle the camera looks at for the web throw (vehiclepick.h: a car within 60 m and 20 degrees of the view axis, 12 in the air; an aircraft within 170 m and
+    // 40 degrees), not the one `hero` is in; 0 without. `eye` the camera's position, `dir` its forward.
+    static int aimedVehicle(int hero, GVec eye, GVec dir, bool airborne);
     // A vehicle's model box for the web throw: half its longer horizontal side and half its height; false for no vehicle.
     static bool vehicleBox(int entity, float* half, float* halfHeight);
     int throws = 0;  // vehicles thrown from the web

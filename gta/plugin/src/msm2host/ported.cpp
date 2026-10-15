@@ -4660,7 +4660,7 @@ private:
     // taken (0x1056b90); the ground and air states call their hook every frame. The state fires its own line and needs the button held through its prepare clip.
     bool requestVehicleWhip() {
         if (!input_->pressed(kActDash, st::TmGet<float>(tm(), 0x9c))) return false;
-        const int vehicle = world_->aimedVehicle(cam_);
+        const int vehicle = world_->aimedVehicle(cam_, moverFull().contactTime < 0.0f);
         if (!vehicle || !webWhip_.requestObject(webWhipFrameIn(), vehicle)) return false;
         input_->consume(kActDash, 0.0f, 0, false);
         return true;
