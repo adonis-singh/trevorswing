@@ -947,7 +947,7 @@ void handle(long id, const std::vector<std::string>& a) {
         if (a.size() > 1) msm2host::g_stairsSlope = n(a, 1) != 0;
         reply(id, "ok", fmt("stairs_slope=%d", msm2host::g_stairsSlope));
     } else if (c == "stairs_raise") {
-        // stairs_raise [METRES]: how far the drawn body is raised while climbing stairs; replies the setting
+        // stairs_raise [M]: metres the drawn body is raised per unit of grade while climbing stairs (default StairSmoother::kClimbRaise); replies the setting
         if (a.size() > 1) msm2host::g_stairsRaise = f(a, 1);
         reply(id, "ok", fmt("stairs_raise=%.3f", msm2host::g_stairsRaise));
     } else if (c == "stairs_phase") {

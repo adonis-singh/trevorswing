@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stairs recorder (session script, run with session.py --attach --owner claude-stairs3 stairs_rec.py CASE...).
-CASE = STAIR:DIR:LEVEL:MODE  (STAIR legion|s285|long|flat, DIR up|down, LEVEL jog|run|sprint|zig|sS (stick S)|tN (ref only: GTA's task speed N), MODE ref|host|old)
+CASE = STAIR:DIR:LEVEL:MODE  (STAIR legion|s285|long|flat, DIR up|down, LEVEL jog|run|sprint|zig|sS (stick S)|tN (ref only: GTA's task speed N), MODE ref|host|old|rM (host with `stairs_raise` M metres))
 ref = control=off (GTA's own Trevor), host = control=fists, old = host with `stairs_phase 0` (the run clip's slope variable left to the mover). The stick is constant (ly), the camera is put behind him first.
 Per case: <name>.csv family (the plugin's `log NAME`), <name>_stairs.csv (host only); one video for the whole session."""
 import csv
@@ -73,6 +73,7 @@ def run_case(case: str) -> None:
     name = f"{stair}_{d}_{level}_{mode}"
     g.send("settings control=" + ("off" if mode == "ref" else "fists"))
     g.send(f"stairs_phase {0 if mode == 'old' else 1}")
+    g.send(f"stairs_raise {mode[1:] if mode.startswith('r') and mode != 'ref' else 0}")
     g.send("maxwanted 0")
     place(stair, d, mode)
     y0, y1, _ = STAIRS[stair][d]
@@ -107,6 +108,7 @@ def run_case(case: str) -> None:
     print(f"{name}: {time.time() - run_start:.1f} s run, end {pos}")
     g.send("settings control=fists")
     g.send("stairs_phase 1")
+    g.send("stairs_raise 0")
 
 
 def main() -> None:

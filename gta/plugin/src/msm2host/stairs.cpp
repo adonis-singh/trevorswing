@@ -7,7 +7,7 @@ namespace msm2host {
 
 bool g_stairsSlope = true;
 bool g_stairsPhase = true;
-float g_stairsRaise = 0.0f;
+float g_stairsRaise = StairSmoother::kClimbRaise;
 
 float StairSmoother::decay(float dt) {
     sinceStairs_ += dt;
@@ -27,7 +27,7 @@ float StairSmoother::frame(const Frame& f, World& world) {
     if (!had || !f.standing) {
         haveDir_ = false;
         blend_ = 0.0f;
-        grade_ = 0.0f;
+        grade_ = raise_ = 0.0f;
         return decay(dt);
     }
     const float run = std::sqrt(move.x * move.x + move.z * move.z);
@@ -140,8 +140,9 @@ float StairSmoother::frame(const Frame& f, World& world) {
     // Where he is drawn now, moved toward the mean (below full weight, toward the mover's own height).
     const float drawn = prevY + lift_;
     grade_ += (std::clamp((f.feet.y - prevY) / std::fmax(run, 1e-4f), -1.0f, 1.0f) - grade_) * (1.0f - std::exp(-dt / kClimbFollow));
-    const float raise = g_stairsRaise * std::clamp(grade_ / kClimbGrade, 0.0f, 1.0f);
-    const float goal = f.feet.y + weight * eased * (mean + raise - f.feet.y);
+    const float raiseTo = g_stairsRaise * std::clamp(grade_, 0.0f, 1.0f);
+    raise_ += std::clamp(raiseTo - raise_, -kRaiseRate * dt, kRaiseRate * dt);
+    const float goal = f.feet.y + weight * eased * (mean + raise_ - f.feet.y);
     const float follow = std::clamp(kFollowDistance / speed, kFollowMin, kFollowMax);
     const float next = drawn + (goal - drawn) * (1.0f - std::exp(-dt / follow));
     lift_ = std::clamp(next - f.feet.y, -kMaxLift, kMaxLift);

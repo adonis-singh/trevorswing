@@ -6,7 +6,8 @@
 //   the drawn height (mover + lift) changes by at most 1.5 times the staircase's mean slope per frame plus 2 mm, and never against
 //   the direction of travel once the climb has started (the mover alone stalls and jumps by far more);
 //   at the stairs' entry (the first four treads) the drawn height never moves faster than the mover alone (plus 20 %);
-//   the drawn height stays within 0.16 m of the tread under the hero (half a rise plus the follow lag);
+//   the drawn height stays within 0.16 m of the tread under the hero (half a rise plus the follow lag), climbing 0.16 m plus the climbing raise
+//   (StairSmoother::kClimbRaise m per unit of grade: the toes are over the next tread and the clips have no leg IK) and it does reach 0.1 m;
 //   the lift is zero on flat ground and on a smooth ramp, on a single curb, on a 0.6 m ledge, and on two steps;
 //   the lift decays to nothing within 0.5 s when he stops or is not on the ground;
 //   the same run twice gives the same lifts.
@@ -95,7 +96,7 @@ void stairRun(float speed, bool up) {
     // The direction of travel is +z going up; descending walks the same staircase backward (speed negative).
     const Trace t = walk(height, z0, sign * speed, seconds);
     const float slope = kRise / kTread * speed * kDt;
-    float most = 0.0f, against = 0.0f, far = 0.0f, stall = 1.0f;
+    float most = 0.0f, against = 0.0f, far = 0.0f, high = -1.0f, stall = 1.0f;
     // Past the first four treads (and 1 m before the end): the first riser is the mover's own, the window needs three to see a staircase.
     size_t from = 0;
     while (from < t.z.size() && std::fabs(t.z[from] - z0) < 4 * kTread) ++from;
@@ -109,6 +110,7 @@ void stairRun(float speed, bool up) {
         most = std::max(most, std::fabs(d));
         against = std::min(against, d);
         far = std::max(far, std::fabs(t.drawn[i] - t.ground[i]));
+        high = std::max(high, t.drawn[i] - t.ground[i]);
         stall = std::min(stall, std::fabs((t.drawn[i] - t.lift[i] - (t.drawn[i - 1] - t.lift[i - 1])) * sign));
     }
     char what[96];
@@ -119,7 +121,12 @@ void stairRun(float speed, bool up) {
     std::snprintf(what, sizeof what, "%s at %.1f m/s: never against the travel", up ? "up" : "down", speed);
     check(against >= -0.002f, what, against);
     std::snprintf(what, sizeof what, "%s at %.1f m/s: within 0.16 m of the tread", up ? "up" : "down", speed);
-    check(far <= 0.16f, what, far);
+    const float raise = up ? StairSmoother::kClimbRaise * kRise / kTread : 0.0f;
+    check(far <= 0.16f + raise, what, far);
+    if (up) {
+        std::snprintf(what, sizeof what, "up at %.1f m/s: the climbing raise (0.2 m on these stairs) is reached by half", speed);
+        check(high >= 0.1f, what, high);
+    }
     std::snprintf(what, sizeof what, "%s at %.1f m/s: the mover alone stalls (the test is a test)", up ? "up" : "down", speed);
     check(speed > 1.5f || stall < 0.2f * slope, what, stall);
 }
@@ -191,7 +198,7 @@ int main() {
             }
             if (withSlope) {
                 check(maxLiftSeen > 0.02f, "stair slope: two risers lift the body onto the treads", maxLiftSeen);
-                check(most <= 0.16f, "stair slope: within 0.16 m of the tread", most);
+                check(most <= 0.16f + StairSmoother::kClimbRaise * 0.5f, "stair slope: within 0.16 m plus the climbing raise of the tread", most);
                 check(jump <= 1.5f * 0.5f * 1.5f * kDt + 0.002f, "stair slope: no step above the slope's own per frame", jump);
             } else {
                 check(maxLiftSeen == 0.0f, "no stair slope: two steps are the mover's own", maxLiftSeen);
