@@ -286,6 +286,7 @@ struct Script {
     float lookRx = 0.0f;     // the right stick (the camera turns) from lookFrom to lookTo frames after the press (frame 60)
     int lookFrom = 0, lookTo = 0;
     float heroYaw = 0.0f;    // the hero's facing at the start (radians about up, from +z towards +x)
+    float startHeight = 0.0f;  // the hero starts this far above the floor, falling (0: standing)
     float camYaw = 0.0f;     // the gameplay camera's heading at the start (radians about up, from +z towards +x): where the player looks
     AudioTrace* audio = nullptr;  // the sounds the host would post, per frame (audio_trace.h)
 };
@@ -357,8 +358,8 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
     if (sc.reactSeed) enemies.reseed(sc.reactSeed);
     Mat4 camera = kCamera;
     camera.r[0] = {std::cos(sc.camYaw), 0, -std::sin(sc.camYaw), 0}, camera.r[2] = {std::sin(sc.camYaw), 0, std::cos(sc.camYaw), 0};
-    Seed seed{{0, kPedOrigin, 0}, {}, {std::sin(sc.heroYaw), 0, std::cos(sc.heroYaw)}, camera, 0.0f, 0.0f};
-    seed.ground = true;
+    Seed seed{{0, kPedOrigin + sc.startHeight, 0}, {}, {std::sin(sc.heroYaw), 0, std::cos(sc.heroYaw)}, camera, 0.0f, 0.0f};
+    seed.ground = sc.startHeight <= 0.0f;
     traversal->enter(seed, world);
     takeEnemyClipSounds();
     if (sc.audio) takeActorEvents(), takeImpactSounds(), takeEnemyActorEvents();  // the earlier runs' leftovers
@@ -1620,6 +1621,31 @@ int main(int argc, char** argv) {
         const Result n = Run(argv, v, {0, -1, 300});
         show("no button, a vehicle 8 m ahead", n, v);
         Check(!n.threw && n.whipFrames == 0 && n.states.size() == 1, "a vehicle in view without a press: nothing starts");
+    }
+    {  // 6. [ours] Y held on a vehicle from the air (the user, 2026-10-15: "when I do that in the air, lets say I jump off a ledge and then do the swing thing, it should play it mid air,
+       //    frozen for a moment"): the air states ask the same hook as the ground ones. Free fall from 30 / 60 m (Y at frame 60: about 25 / 55 m up); the vehicle is on the floor 8 m
+       //    ahead. The hero hangs through web_whip (his height does not change), the vehicle is pulled up to him, and he falls on from there: no landing state between.
+        for (const float start : {30.0f, 60.0f}) {
+            FloorWorld w;
+            w.hasVehicle = true;
+            Script sc{300, -1, 900};
+            sc.startHeight = start;
+            const Result r = Run(argv, w, sc);
+            const std::string name = "Y held on a vehicle in free fall from " + std::to_string(int(start)) + " m";
+            show(name.c_str(), r, w);
+            Check(!r.threw && r.after("fall", "web_whip") && r.after("web_whip", "fall"), name + ": the fall, the web throw, then the fall again: " + r.sequence());
+            float lo = 1e9f, hi = -1e9f, thingMin = 1e9f;
+            size_t frame = 0;
+            for (const auto& [n, f] : r.states) {
+                if (n == "web_whip")
+                    for (size_t i = frame; i < frame + size_t(f); ++i) lo = std::fmin(lo, r.heroPath[i].y), hi = std::fmax(hi, r.heroPath[i].y), thingMin = std::fmin(thingMin, std::fabs(r.thingPath[i].y - r.heroPath[i].y));
+                frame += size_t(f);
+            }
+            Check(hi - lo < 0.02f, name + ": the hero's height holds through the web throw (" + std::to_string(hi - lo) + " m of change)");
+            Check(thingMin < 2.0f, name + ": the vehicle is pulled up to his height (" + std::to_string(thingMin) + " m off at the nearest)");
+            Check(w.carryTakes == 1 && w.carryThrows == 1, name + ": taken once, thrown once");
+            Check(r.frames("jump_land_idle") > 0 && !r.states.empty() && r.states.back().first == "idle", name + ": he lands after the fall and ends in the ground idle");
+        }
     }
     std::printf("webthrow_host: %s\n", g_fails ? "FAIL" : "PASS");
     return g_fails ? 1 : 0;
