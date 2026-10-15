@@ -602,6 +602,7 @@ private:
 
 // World::stairs on for a scope, unless the harness has switched the stair slopes off (ctl stairs_slope 0: a before / after in one boot).
 extern bool g_stairsSlope;
+extern float g_stairsRaise;  // [ours] stairs.h: metres the drawn body is raised while climbing (harness: ctl stairs_raise)
 extern bool g_stairsPhase;  // [ours] stairs.h kStairSlope: the run graph's slope variable is held on stairs (harness A/B: ctl stairs_phase 0)
 struct StairsScope {
     explicit StairsScope(World& w) : w_(w), was_(w.stairs) { w.stairs = g_stairsSlope; }

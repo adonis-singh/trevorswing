@@ -946,6 +946,10 @@ void handle(long id, const std::vector<std::string>& a) {
         // stairs_slope [0|1]: the hero's mover and the stairs smoothing meet GTA's stair slopes (default) or only the tread boxes; replies the setting
         if (a.size() > 1) msm2host::g_stairsSlope = n(a, 1) != 0;
         reply(id, "ok", fmt("stairs_slope=%d", msm2host::g_stairsSlope));
+    } else if (c == "stairs_raise") {
+        // stairs_raise [METRES]: how far the drawn body is raised while climbing stairs; replies the setting
+        if (a.size() > 1) msm2host::g_stairsRaise = f(a, 1);
+        reply(id, "ok", fmt("stairs_raise=%.3f", msm2host::g_stairsRaise));
     } else if (c == "stairs_phase") {
         // stairs_phase [0|1]: the run graph's slope variable is held to 0 on stairs (default) or left to the mover (the strobing run clip); replies the setting
         if (a.size() > 1) msm2host::g_stairsPhase = n(a, 1) != 0;
