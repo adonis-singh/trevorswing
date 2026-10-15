@@ -37,12 +37,13 @@ class Ground final : public World {
 public:
     std::function<float(float, float)> height;
     std::function<float(float, float)> slope;  // GTA's stair slope over the treads: only World::stairs queries see it
+    bool steep = false;  // every ray meets a steep face (a riser seen edge on): nothing walkable under him
     bool ray(Vec3 a, Vec3 b, RayHit& hit) override {
         const float h = stairs && slope ? std::max(height(a.x, a.z), slope(a.x, a.z)) : height(a.x, a.z);
         hit = {};
         if (h > a.y || h < b.y) return false;
         hit.pos = {a.x, h, a.z};
-        hit.normal = {0.0f, 1.0f, 0.0f};
+        hit.normal = steep ? Vec3{0.0f, 0.0f, 1.0f} : Vec3{0.0f, 1.0f, 0.0f};
         hit.dist = a.y - h;
         return true;
     }
@@ -204,6 +205,30 @@ int main() {
                 check(maxLiftSeen == 0.0f, "no stair slope: two steps are the mover's own", maxLiftSeen);
             }
         }
+    }
+
+    // One frame with nothing walkable under him (the ray at his feet meets a riser edge on: 1 frame in 70 at a sprint, live) must not drop the lift:
+    // it kept 24 % of itself, a 3 cm step in the drawn body (long stairs, sprint, 2026-10-15). Same climb with and without that frame.
+    {
+        const auto treads = [](float, float z) { return z < 0.0f ? 0.0f : std::min(4.4f, kRise * (std::floor(z / kTread) + 1.0f)); };
+        const auto ramp = [](float, float z) { return z < -0.3f ? 0.0f : std::min(4.4f, kRise / kTread * (z + 0.3f) + 0.03f); };
+        std::vector<float> drawn[2];
+        for (int glitch : {0, 1}) {
+            Ground world;
+            world.height = treads;
+            world.slope = ramp;
+            StairSmoother smoother;
+            float z = -2.0f;
+            for (int i = 0; i < 160; ++i) {
+                z += 3.0f * kDt;
+                const float y = std::max(ramp(0, z), 0.0f);
+                world.steep = glitch && i == 100;
+                drawn[glitch].push_back(y + smoother.frame({kDt, {0, y, z}, true}, world));
+            }
+        }
+        float worst = 0.0f;
+        for (size_t i = 0; i < drawn[0].size(); ++i) worst = std::max(worst, std::fabs(drawn[1][i] - drawn[0][i]));
+        check(worst < 0.003f, "one frame without a walkable surface does not move the drawn body", worst);
     }
 
     // Deterministic.
