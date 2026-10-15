@@ -234,6 +234,11 @@ def mode_air(a: argparse.Namespace) -> None:
         g.send(f"tp {x:.2f} {y:.2f} {z + 1 + height:.2f} {h}", 90)
         g.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
         fall_enter()
+        if a.pre_look:  # RX/RY/SECONDS: the right stick held before the press (the camera looks down at the ground target)
+            prx, pry, psecs = (float(v) for v in a.pre_look.split("/"))
+            g.send(f"pad rx={prx} ry={pry}")
+            time.sleep(psecs)
+            g.send("pad off")
         time.sleep(0.15)
         press(a.hold, 6.0, a.look)
         g.send("log off")
@@ -278,13 +283,25 @@ def mode_heli(a: argparse.Namespace) -> None:
         print(f"heli {heli} at {e['pos']} (wanted {hx:.1f},{hy:.1f},{hz:.1f})", flush=True)
         cap = Cap(f"heli_{int(up)}_{int(a.ahead)}", a.sound) if a.video else None
         g.send("log combat")
+        if a.pre_look:  # RX/RY/SECONDS: the camera is turned up toward the helicopter first
+            prx, pry, psecs = (float(v) for v in a.pre_look.split("/"))
+            g.send(f"pad rx={prx} ry={pry}")
+            time.sleep(psecs)
+            g.send("pad off")
+            time.sleep(0.3)
         press(a.hold, a.tail, a.look)
         g.send("log off")
         if cap:
             cap.stop()
         rows = read_csv("combat.csv")
         seq = states(rows)
-        e2 = g.parse(g.send(f"entity {heli}")) if native("DOES_ENTITY_EXIST", "b", f"i:{heli}") == "1" else {"pos": "gone"}
+        exists = native("DOES_ENTITY_EXIST", "b", f"i:{heli}") == "1"
+        e2 = g.parse(g.send(f"entity {heli}")) if exists else {"pos": "gone"}
+        if exists:
+            print(f"   heli: dead {native('IS_ENTITY_DEAD', 'b', f'i:{heli}')} body {native('GET_VEHICLE_BODY_HEALTH', 'f', f'i:{heli}')} engine {native('GET_VEHICLE_ENGINE_HEALTH', 'f', f'i:{heli}')} "
+                  f"on fire {native('IS_ENTITY_ON_FIRE', 'b', f'i:{heli}')}; pilot dead {native('IS_ENTITY_DEAD', 'b', f'i:{pilot}')}", flush=True)
+        hp = [int(float(r["health"])) for r in rows if r.get("health")]
+        print(f"   Trevor's health through the trial: min {min(hp)} max {max(hp)}", flush=True)
         took = "WHIP" if "web_whip" in seq else "no grab"
         print(f"HELI up {up:g} ahead {a.ahead:g} side {a.side:g}: {took}; {seq}; heli now at {e2['pos']}; throw {g.send('web_throw')}", flush=True)
         keep(trial)
@@ -310,6 +327,7 @@ def main() -> None:
     r2.add_argument("--height", default="10,20,40")
     r2.add_argument("--dist", type=float, default=0.0)
     r2.add_argument("--hold", type=float, default=0.6)
+    r2.add_argument("--pre-look", default="", help="RX/RY/SECONDS: the right stick held after the fall starts and before the press")
     r2.add_argument("--look", default="", help="RX/RY/FROM/TO steps of the right stick, seconds from the press")
     r2.add_argument("--video", action="store_true")
     r2.add_argument("--sound", action="store_true")
@@ -320,12 +338,14 @@ def main() -> None:
     r3.add_argument("--model", default="maverick")
     r3.add_argument("--hold", type=float, default=3.0)
     r3.add_argument("--tail", type=float, default=5.0)
+    r3.add_argument("--pre-look", default="", help="RX/RY/SECONDS: the right stick held before the press")
     r3.add_argument("--look", default="", help="RX/RY/FROM/TO steps of the right stick, seconds from the press")
+    r3.add_argument("--no-god", action="store_true", help="Trevor can be hurt: shows whether the rotor or the thrown helicopter touches him")
     r3.add_argument("--video", action="store_true")
     r3.add_argument("--sound", action="store_true")
     a = ap.parse_args()
     g.send("play 1")
-    g.send("god 1")
+    g.send("god 0" if getattr(a, "no_god", False) else "god 1")
     g.send("one_hit 1")
     g.send("maxwanted 0")
     g.send("hud 0")
