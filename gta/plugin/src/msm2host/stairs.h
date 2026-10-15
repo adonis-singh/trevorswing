@@ -47,6 +47,8 @@ public:
     static constexpr float kFollowDistance = 0.06f, kFollowMin = 0.017f, kFollowMax = 0.12f, kDecay = 0.06f;
     // Standing still the lift settles at kSettle m/s once the mover's own height moves slower than kSettled m/s.
     static constexpr float kSettle = 0.35f, kSettled = 0.05f;
+    // The run graph's slope variable (degrees) is held to this on stairs (Ported::stairSlopeVar).
+    static constexpr float kStairSlope = 0.0f;
     // The weight of the smoothed height by horizontal speed (m/s): none below kStill, all from kMoving.
     static constexpr float kStill = 0.1f, kMoving = 0.3f;
 
@@ -58,6 +60,8 @@ public:
     // The lift of this frame (m along up).
     float frame(const Frame& f, World& world);
     float lift() const { return lift_; }
+    // A staircase is in his window (the smoothing's blend is on).
+    bool onStairs() const { return blend_ > 0.0f; }
     // The last frame's inputs to the lift, for the harness's stairs_trace (main.cpp): the window's mean height, the height under him, the
     // rises counted up and down, the blend, and the weight of his speed.
     struct Debug {
