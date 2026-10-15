@@ -345,3 +345,68 @@ data/scratch/claude-stairs2/out/sbs_ls_down_jog.mp4, sbs_ls_up_jog.mp4, sbs_s285
 - Not run live by the lead; the worker's live numbers in one boot with `stairs_slope 0 / 1` stand (Legion up walk 18 -> 6 standing frames, jog 6 -> 0, 285 up
   walk 19 -> 0). The lead looked at sbs_ls_up_jog.mp4 at 15 frames a second: the two halves are not in step and a few centimetres cannot be seen at that size,
   so it is no check; the user's session is. Open: the run down 285 and the sprint (unchanged), the camera at a top landing, the legs (flat clips, no IK).
+
+# Round three (claude-stairs3 recorded and fixed, claude-stairs4 finished the log and checked, 2026-10-15)
+
+User, after round two: "Stairs still look extremely buggy/snappy in a way that might be hard to see in stills, but its very obvious in continious video".
+Marks: [run] = I (stairs4) ran it this round; [read] = read from code or from the output claude-stairs3 left (its process ended before it wrote anything up; what it
+did is in its ten commits `068a16636 .. f5843c497` on branch claude-stairs3 and in data/scratch/claude-stairs3). Branch `claude-stairs3`, all [ours]; nothing under port/ is touched.
+
+## How it was measured (round three's method) [read]
+
+Round one and two measured the ped's height per frame (z of the origin) and looked at stills. Round three records continuous 60 fps video and, per frame, every body
+bone, the shown camera and the animation clip's phase (`gta/harness/stairs_rec.py`: tp onto a staircase, camera put behind him, a constant stick, `log NAME` family +
+`stairs_trace`, one capture of the session; `ref` = control=off, GTA's own Trevor on the same stairs, at a stick level or GTA's own TASK_GO_STRAIGHT_TO_COORD at speed 2.0 /
+3.0; `host` = the hosted hero; `old` = host with `ctl stairs_phase 0`, the round-two behaviour). `tools/stairs_an.py` turns it into what a viewer sees: the pelvis
+height, the head bone projected through the shown camera (pixels), the camera's height; per frame the step, its change (acceleration) and the change of that (jerk), over the
+frames on the staircase; and the clip's phase step per frame. Stairs: legion (3 steps, 188..200,-945), s285 (285,-300, 34 degree slope), long (312,-620, long straight flight), flat (control).
+Sessions: st1, st2, st4, st6, st7 = GTA's own Trevor; st5 = "old"; st17 (legion, s285) and st18 (long, s285 zig) = the final build, plugin f5843c497.
+
+## What snapped, and why
+
+1. **The legs strobed at 60 Hz** (the headline) [read of the worker's debug output, offline tse_game on the 285 staircase, then confirmed by the test and the live numbers]: the run graph's
+   slope variable (0xe656b7c, the mover's move slope in degrees) takes GTA's stair slope, 34 degrees (42 in the variable at the stair's foot, -40 going down). The run layer's instance duration is
+   a function of it: 2.1 s flat, then linear down to 0.034 s at 31.5 degrees (the worker's trace: slope 21 -> 0.757 s, 24 -> 0.550, 27 -> 0.344, 30 -> 0.137, 31.5 -> 0.033), with the instance's clock
+   capped at 1.5, so the clip's phase advanced 0.5 .. 0.75 of a cycle per frame: two or three poses of the stride alternating at 60 Hz. MSM2's own maps have no run-able slope that steep, so the
+   original never meets it; the baked clips carry no slope pose (the bake's grids are X and Lean). In stills it looks like a normal stride; in video it flickers.
+   [run] Live, the run clip's phase step per frame on the stairs, p99, before (`stairs_phase 0`) -> after: legion up/down 0.030 / 0.029 -> 0.005; s285 up 0.385 -> 0.005, down 0.384 -> 0.008; long up 0.181 -> 0.005,
+   down 0.195 -> 0.005; at a run 0.255 .. 0.287 -> 0.014. (A walk cycle at 1.5 m/s moves about 0.005 a frame.)
+   [run] Offline, stairs_climb_host with the hold removed: the instance's duration 0.0336 s and the phase step 0.49 (up3) and 0.37 (up7) per frame; with it, under 0.05 and over 0.5 s (below).
+   Fix (`068a16636`): `Ported::stairSlopeVar` holds the variable to +-`kStairSlope` (0) while the stair smoother is on and the hero is on the ground.
+2. **The drawn body**: round two's lift left the body 4 .. 10 cm off in each tread's pulses when the mover itself hovered over the treads. Live on 285,-300 at a run the mover hovers
+   0.25 .. 0.57 m over the treads going down; the lift's cap was 0.3 m (`f5843c497`: 0.6 m). One frame in 70 at a sprint had nothing walkable under him (the ray at his feet meets a riser edge on): the
+   lift then decayed by 24 % in that frame, a 3 cm step in the drawn body (`37704f14f`: it is held for kHold = 0.3 s as after the last stairs).
+3. **The feet** (the stride is the flat-ground clip, no leg IK): with the body on the ramp through the treads' middles the lower toe was inside the tread most of the time climbing, and the trailing toe going down
+   (`38688c53e`, `7458f5be2`: `stairs_raise`, the drawn body raised while climbing by 0.28 m per unit of grade of the mover's path, the grade filtered over 0.15 s, the raise rate limited to 0.25 m/s; `6f9ff680a`: 0.12 m per unit of
+   grade going down). Swept live on the long stairs and 285,-300 (the worker's numbers: 0.14 m at grade 0.5 left the lower toe +4 cm median over the tread, 0.10 m at 0.73 left -6 cm: 0.28 m per unit).
+
+## The reference: GTA's own Trevor on the same stairs [run, from the same recordings]
+
+Pelvis height acceleration p99 (mm per frame squared) of GTA's own Trevor: 5.3 .. 11.4 on every staircase and gait; jerk p99 4.5 .. 11.5; head's screen-y acceleration p99 0.7 .. 3.4 px; camera height acceleration
+maximum 2.6 .. 9.9 mm. GTA's own camera never snaps on a staircase. Feet: the lower toe over the tread box under it, median +0.045 .. +0.112 m (5 % of the frames within 5 cm under the tread; 0 .. 26 of 370).
+The speeds do not match at a run: GTA's own run is 2.5 m/s, the MSM2 run 5.2 .. 5.6 m/s; the 0.8 stick is 1.5 m/s here, GTA's jog 1.7.
+
+## Before and after, per staircase and speed [run: tools/stairs_an.py through data/scratch/claude-stairs4/final_table.py over st1..st7 (reference), st5 ("before", `stairs_phase 0`), st17 and st18 ("after", the final build)]
+
+ref / before / after in each cell. Acc and jerk are the frame to frame change of the step and of that change; "head" is the head bone's screen y in pixels at 1280x720; "camera z" is the largest frame to frame change of the camera's step.
+"Before" (st5, 14:41) is plugin d0f383a with `ctl stairs_phase 0`: round two's behaviour (the slope variable left to the mover, lift cap 0.3 m, no raise, a lost frame decays the lift); "after" (st17,
+st18, 15:51 .. 15:58) is plugin f5843c497, every round-three change. The two builds differ by more than the phase hold, so the columns are the round's total, not the hold alone (the hold alone is the last column: phase step).
+At a run the host's speed is 5.2 .. 5.6 m/s against GTA's own 2.5, so those rows compare a different gait.
+
+| stairs | dir | speed | m/s ref/host | pelvis acc p99 mm ref / before / after | pelvis jerk p99 mm ref / before / after | head screen y acc p99 px ref / before / after | camera z acc max mm ref / before / after | clip phase step p99 before / after |
+|---|---|---|---|---|---|---|---|---|
+| legion | up | walk/jog | 1.7 / 1.1 | 6.3 / 11.7 / 3.1 | 7.5 / 11.8 / 5.2 | 3.40 / 2.44 / 0.75 | 6.7 / 1.0 / 1.3 | 0.030 / 0.005 |
+| legion | down | walk/jog | 1.7 / 1.1 | 5.3 / 11.8 / 3.2 | 4.9 / 11.6 / 4.9 | 0.73 / 2.54 / 0.75 | 4.2 / 2.5 / 2.3 | 0.029 / 0.005 |
+| legion | up | run | 2.5 / 5.4 | 8.6 / 80.5 / 19.4 | 10.4 / 91.5 / 28.8 | 1.45 / 18.34 / 3.37 | 6.1 / 5.4 / 10.7 | 0.037 / 0.014 |
+| legion | down | run | 2.5 / 5.4 | 8.6 / 84.9 / 15.2 | 10.4 / 118.7 / 10.9 | 1.45 / 16.95 / 3.24 | 6.1 / 9.3 / 10.5 | 0.038 / 0.013 |
+| legion | up | 0.8 stick | 1.7 / 1.5 | 6.3 / 11.7 / 3.9 | 7.5 / 11.8 / 4.3 | 3.40 / 2.44 / 0.91 | 6.7 / 1.0 / 1.1 | 0.030 / 0.008 |
+| legion | down | 0.8 stick | 1.7 / 1.5 | 5.3 / 11.8 / 3.7 | 4.9 / 11.6 / 7.0 | 0.73 / 2.54 / 1.18 | 4.2 / 2.5 / 3.1 | 0.029 / 0.007 |
+| s285 | up | walk | 1.5 / 1.1 | 8.8 / 45.1 / 4.9 | 9.5 / 73.8 / 8.0 | 1.49 / 10.05 / 1.24 | 3.6 / 6.7 / 1.1 | 0.385 / 0.005 |
+| s285 | down | walk | 1.4 / 1.1 | 7.4 / 77.1 / 7.2 | 8.9 / 146.0 / 10.3 | 1.75 / 23.24 / 4.02 | 2.6 / 64.8 / 60.4 | 0.384 / 0.008 |
+| s285 | up | run | 2.5 / 5.3 | 8.6 / 205.9 / 11.5 | 10.4 / 411.0 / 15.7 | 1.45 / 45.08 / 2.55 | 6.1 / 7.7 / 11.7 | 0.287 / 0.014 |
+| s285 | down | run | 2.5 / 5.2 | 8.6 / 218.4 / 43.1 | 10.4 / 429.9 / 77.4 | 1.45 / 88.25 / 17.72 | 6.1 / 38.2 / 35.4 | 0.280 / 0.014 |
+| s285 | up | zig | 1.6 / 2.4 | 10.4 / 196.4 / 12.2 | 9.5 / 384.0 / 18.4 | 1.68 / 85.81 / 7.32 | 8.2 / 238.9 / 202.1 | 0.278 / 0.011 |
+| long | up | walk | 1.6 / 1.1 | 11.4 / 64.0 / 3.3 | 9.1 / 128.3 / 5.7 | 1.71 / 13.85 / 0.80 | 9.2 / 4.1 / 1.0 | 0.181 / 0.005 |
+| long | down | walk | 1.5 / 1.1 | 5.6 / 80.2 / 3.3 | 4.5 / 141.0 / 5.4 | 0.82 / 16.46 / 0.90 | 9.9 / 28.1 / 23.5 | 0.195 / 0.005 |
+| long | up | run | 2.5 / 5.6 | 8.6 / 189.0 / 13.2 | 10.4 / 370.9 / 15.8 | 1.45 / 53.66 / 3.43 | 6.1 / 5.9 / 10.5 | 0.255 / 0.014 |
+| long | up | sprint | 2.5 / 9.8 | 13.2 / 52.9 / 25.2 | 11.5 / 94.5 / 31.4 | 2.72 / 12.99 / 6.21 | 8.7 / 20.7 / 22.5 | 0.005 / 0.005 |
