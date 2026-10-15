@@ -91,6 +91,12 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(webstrike_host PRIVATE tse_traversal)
   add_test(NAME webstrike_host COMMAND webstrike_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
                                        ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # Where the web grab's lines end (on the ped, not on the floor beside it): the same rig with the web drawer's assets, so the ropes cast their end sweeps.
+  add_executable(weblineend_host weblineend_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
+  target_include_directories(weblineend_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
+  target_link_libraries(weblineend_host PRIVATE tse_traversal)
+  add_test(NAME weblineend_host COMMAND weblineend_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
+                                        ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
   # X in the air through the whole traversal on the same rig: the air combo's heading and clip, the air-to-ground attack's and the swing kick's attack tags with a target.
   add_executable(airmelee_host airmelee_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(airmelee_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
