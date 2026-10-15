@@ -125,8 +125,6 @@ constexpr float kHandBackGround = 0.3f;
 // [ours] The web strike's pick sees peds this much farther (rangedtarget.h kWebStrikeReachScale): the list the WAM and the pick share is widened for it (64 m: 16 m before
 // 2026-10-14, 32 m until 2026-10-15). Never below the air melee's own reach.
 constexpr float kWamPedRadius = kWebPedListRadius > 16.0f ? kWebPedListRadius : 16.0f;
-// [ours] The highest the hero may be, above the ground, for a held Triangle at a person to swing him (the web throw's state lowers the hero 10 m at most before it ends).
-constexpr float kAirYankHeight = 10.0f;
 // The TargetData set HTM vf12 and CombatTracker read (the actors targeting the hero): every living human ped (the user's
 // decision) within the largest range vf12 tests, 50 m (.rdata 0x52fd0f8).
 constexpr float kEnemyRadius = 50.0f;
@@ -779,7 +777,7 @@ public:
         webShooter_->reset();
         syncedThrow_.reset();
         webWhip_.reset();
-        whipNext_ = false;
+        whipNext_ = whipHang_ = airWebWhipReq_ = false;
         wam_->reset(now_);
         airCombat_->reset();
         ranged_->reset();
@@ -2134,7 +2132,8 @@ private:
             return;
         }
         if (r == AirDriver::Result::WebStrike) {
-            webStrikeEnter();
+            if (std::exchange(airWebWhipReq_, false)) webWhipEnter();
+            else webStrikeEnter();
             return;
         }
         if (r == AirDriver::Result::MeleeExit) {
@@ -4594,7 +4593,14 @@ private:
         if (strikeLinesKept_ && webWhip_.webPoint(&f.heldAt, &attached)) f.heldPed = webWhip_.carriedPed();
         return f;
     }
-    bool webLineFire() override { return webStrike_.transition(webStrikeFrameIn()); }
+    // The air states' Y (HTM +0x260). [ours] With no ped for the line fire, the web throw of the vehicle the camera looks at, from the air as from the ground
+    // (requestVehicleWhip); entered by airFrame after the air driver's OnExit (airWebWhipReq_).
+    bool webLineFire() override {
+        if (webStrike_.transition(webStrikeFrameIn())) return true;
+        if (!requestVehicleWhip()) return false;
+        airWebWhipReq_ = true;
+        return true;
+    }
     bool weaponFire(uint32_t flags) override { return webShooter_->transitionAir(webShooterFrameIn(), flags); }
     const st::AirFireData& airFireRequest() override { return webShooter_->airRequest(); }
     AirFireWeapon& airFireWeapon() override { return webShooter_->airWeapon(); }
@@ -4649,8 +4655,24 @@ private:
         f.perk = &webWhipPerk_;
         return f;
     }
+    // The web throw of the vehicle the camera looks at (OURS: MSM2's own request of a throwable is HTM +0x270 0x110dd50 on its L1 + R1 target;
+    // HostWebWhip::requestObject builds that request's state). As HTM +0x270 it asks for the button's press inside TM +0x9c (0x1056430) and consumes it when the state is
+    // taken (0x1056b90); the ground and air states call their hook every frame. The state fires its own line and needs the button held through its prepare clip.
+    bool requestVehicleWhip() {
+        if (!input_->pressed(kActDash, st::TmGet<float>(tm(), 0x9c))) return false;
+        const int vehicle = world_->aimedVehicle(cam_);
+        if (!vehicle || !webWhip_.requestObject(webWhipFrameIn(), vehicle)) return false;
+        input_->consume(kActDash, 0.0f, 0, false);
+        return true;
+    }
+    // [ours] The hero in the air hangs for the whole move (the user, 2026-10-15: "when I do that in the air, lets say I jump off a ledge and then do the swing thing, it should
+    // play it mid air, frozen for a moment"): the mover's vertical move is the state's (flags2 0x20: no gravity, its fall speed gone) and its placement the target's (0x80), the
+    // pair the web line fire sets for its own hang (web_line_fire.cpp: 0x100000a0), re-asserted each frame until the state's OnExit clears them (0xffffff5f). When it ends he falls on
+    // from where he hung, from rest (webWhipFrame).
+    static constexpr uint32_t kWhipHangBits = 0xa0;
     void webWhipEnter() {
         move_ = Move::WebWhip;
+        whipHang_ = moverFull().contactTime < 0.0f;
         whipNext_ = false;
         afterZip_ = false;
         air_.stateChanged(now_);
@@ -4664,12 +4686,22 @@ private:
         hostMover_.actor = xf_;
         kickNext_ = KickNext::None;
         if (!webWhip_.check(webWhipFrameIn())) {
+            if (whipHang_) moverFull().flags2 |= kWhipHangBits;
             animAdvance();
             webWhip_.step(webWhipFrameIn());
             return;
         }
         webWhip_.exit(webWhipFrameIn());
         air_.stateChanged(now_);
+        if (std::exchange(whipHang_, false) && (kickNext_ == KickNext::Ground || kickNext_ == KickNext::GroundLeft)) {  // [ours] in the air: the fall goes on, no landing state
+            AirFrame af = airFrame();
+            af.vel = {0.0f, 0.0f, 0.0f};
+            air_.enterFall(af, nullptr);
+            move_ = Move::Fall;
+            stateChange(ZipState::Fall);
+            airMotion();
+            return;
+        }
         meleeNext();
     }
 
@@ -6649,10 +6681,7 @@ private:
             // target; HostWebWhip::requestObject builds that request's state). As HTM +0x270 0x110dd50 it asks for the button's press inside TM +0x9c
             // (0x1056430) and consumes it when the state is taken (0x1056b90); the ground states call this hook every frame. The state fires its own line and
             // needs the button held through its prepare clip.
-            if (!o->input_->pressed(kActDash, st::TmGet<float>(o->tm(), 0x9c))) return false;
-            const int vehicle = o->world_->aimedVehicle(o->cam_);
-            if (!vehicle || !o->webWhip_.requestObject(o->webWhipFrameIn(), vehicle)) return false;
-            o->input_->consume(kActDash, 0.0f, 0, false);
+            if (!o->requestVehicleWhip()) return false;
             o->groundWebWhipReq_ = true;
             return true;
         }
@@ -8099,10 +8128,9 @@ private:
         // triangle on them, it just web zips to them and goes to their back and does the back finisher".)
         bool yank(int ped, const Mat4& world, bool held) override {
             if (!(held || o->input_->down(kActDash, true))) return false;
-            // [ours] In the air the swing is given too (a hold at a person while jumping or falling gave the lines and nothing after them: the yank was declined and the strike not
-            // taken; the user, 2026-10-14). The state hangs the hero where the line fire held him and lowers him: from 10.5 m up it ends on the ground (webstrike_host). Higher,
-            // MSM2's own air strike (the zip and the kick) is what a hold gets, see HostWebStrike's TmVf268.
-            if (o->moverFull().contactTime < 0.0f && o->moverFull().heightAbove > kAirYankHeight) return false;
+            // [ours] In the air the swing is given too, at any height (a hold at a person while jumping or falling gave the lines and nothing after them: the yank was declined and
+            // the strike not taken; the user, 2026-10-14; 2026-10-15: "it should play it mid air, frozen for a moment"). The hero hangs where the line fire held him for the whole
+            // move and falls on from there (webWhipEnter, whipHang_).
             // A ped, armed or not, is swung round on the web and thrown ([ours] on MSM2's animation; the user, 2026-10-12: "real spin", 2026-10-13 of the kick throw that a
             // hold without RB gave: "theres no swing at all", 2026-10-14 of the armed ped's Web Whip: "screw weapon grab, just person grab imo"). With g_weaponWhip on, an
             // armed one gets MSM2's Web Whip of his weapon. MSM2's own kick throw is what is left when the web throw declines the ped.
@@ -8160,6 +8188,8 @@ private:
     } webWhipHooks_;
     WebWhipPerk webWhipPerk_;  // configs/equipment/skill_web_whip_pitch.config
     HostWebWhip webWhip_;  // HeroStateWebYankAndThrow: the web whip on an armed ped (kind 0x13), the web throw of an unarmed ped or a vehicle
+    bool whipHang_ = false;  // the web throw began in the air: the hero hangs until it ends (webWhipEnter)
+    bool airWebWhipReq_ = false;  // an air state's Y with a vehicle in view requested the web throw (requestVehicleWhip)
     bool whipNext_ = false;  // the web line fire's yank was the whip (webWhip_ holds its request), not the kick throw
     // The swing processor's engine: the graph's joints (SwingAnim::engine) and the swing line on webs_.
     struct SwingEngine final : an::SwingAnimEngine {

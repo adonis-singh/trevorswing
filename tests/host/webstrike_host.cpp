@@ -242,11 +242,37 @@ int main(int argc, char** argv) {
                 const Result r = Run(argv, w, sc);
                 const std::string name = std::string("Y ") + (hold ? "held" : "tapped") + " in free fall about " + std::to_string(int(height)) + " m up, ped 8 m ahead";
                 show(name.c_str(), r);
-                const bool swing = hold && height <= 12.0f;
                 Check(!r.threw && r.frames("web_line_fire") > 0 && r.frames("synced_throw") == 0, name + ": the line fire starts");
-                if (swing) Check(r.after("web_line_fire", "web_whip") && r.frames("melee_synced") == 0 && idleAtEnd(r), name + ": the swing, then the ground idle");
+                if (hold) Check(r.after("web_line_fire", "web_whip") && r.frames("melee_synced") == 0 && idleAtEnd(r), name + ": the swing, then the ground idle");
                 else Check(r.after("web_line_fire", "web_rush_to_melee") && r.frames("melee_synced") > 0 && r.frames("web_whip") == 0 && idleAtEnd(r), name + ": the air strike, the zip and the kick");
             }
+        }
+        // 1g. [ours] The swing in the air hangs the hero for the whole move and he falls on from where he hung (the user, 2026-10-15: "when I do that in the air, lets say I jump off a
+        //     ledge and then do the swing thing, it should play it mid air, frozen for a moment"). Free fall from 12 / 20 / 40 m, Y held 0.5 s at a ped on the floor as far ahead as
+        //     the hero is high, 50 m for 40 m (the fall's camera sees a ped up to about 45 degrees below the horizon: nearer ones are out of the picture [run]). During web_whip his height is that of its first frame; the state
+        //     after it is the fall (no landing state, no ground idle between), which ends on the floor.
+        for (const float height : {12.0f, 20.0f, 40.0f}) {
+            PedWorld w;
+            w.ped[7].m = PedAt(0, height > 30.0f ? 50.0f : height);
+            Script sc = held;
+            sc.yFrames = 30, sc.frames = 1400, sc.startHeight = height + 25.0f, sc.yFrom = 79;
+            const Result r = Run(argv, w, sc);
+            const std::string name = "Y held in free fall at " + std::to_string(int(height)) + " m, ped on the floor ahead";
+            show(name.c_str(), r);
+            Check(!r.threw && r.after("web_line_fire", "web_whip") && r.after("web_whip", "fall"), name + ": the line fire, the swing, then the fall: " + r.sequence());
+            // the hero's height through the swing
+            size_t first = 0, frame = 0;
+            float lo = 1e9f, hi = -1e9f;
+            for (const auto& [n, f] : r.states) {
+                if (n == "web_whip") {
+                    first = frame;
+                    for (size_t i = first; i < first + size_t(f); ++i) lo = std::fmin(lo, r.heroHeight[i]), hi = std::fmax(hi, r.heroHeight[i]);
+                }
+                frame += size_t(f);
+            }
+            std::printf("      height through web_whip: %.3f .. %.3f\n", lo, hi);
+            Check(hi - lo < 0.02f, name + ": the hero's height holds through the swing (" + std::to_string(hi - lo) + " m of change)");
+            Check(r.frames("jump_land_idle") > 0 && idleAtEnd(r), name + ": he lands after the fall and ends in the ground idle");
         }
     }
     {  // 1e. The ped dies after the pick, while the lines are out (a bystander shoots him): a hold must not swing or kick a dead ped (World::carryable declines it, which left the kick
@@ -294,17 +320,6 @@ int main(int argc, char** argv) {
                         Check(idleAtEnd(r), name + ": back in the ground idle");
                     }
                 }
-    }
-    if (std::getenv("WEBSTRIKE_HEIGHT")) {  // exploration: the hero's height per frame through a hold in the air
-        for (const float height : {4.0f, 8.0f, 12.0f, 40.0f}) {
-            PedWorld w;
-            w.ped[7].m = PedAt(0, 8);
-            Script sc = held;
-            sc.yFrames = 30, sc.frames = 800, sc.startHeight = height + 25.0f, sc.yFrom = 79;
-            const Result r = Run(argv, w, sc);
-            std::printf("height %.0f: %s\n", height, r.sequence().c_str());
-            for (size_t i = 60; i < r.heroHeight.size(); i += 6) std::printf("  f%zu h=%.2f\n", i, r.heroHeight[i]);
-        }
     }
     std::printf(g_fails ? "%d FAILED\n" : "all ok\n", g_fails);
     return g_fails != 0;
