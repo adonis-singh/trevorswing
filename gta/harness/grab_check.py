@@ -268,9 +268,12 @@ def mode_reach(a: argparse.Namespace) -> None:
             tz = ground(tx, ty, z)
             obj = spawn_ped(tx, ty, tz, h if a.facing == "away" else (h + 180) % 360) if a.kind == "ped" else spawn_car(tx, ty, tz, (h + 90) % 360)
             time.sleep(1.0)
+            cap = Cap(f"reach_{a.kind}_{dist:g}m_{a.facing}", a.sound) if a.video else None
             g.send("log combat")
             press(0.12 if a.press == "tap" else a.hold, 3.5 if a.press == "tap" else 4.5)
             g.send("log off")
+            if cap:
+                cap.stop()
             rows = read_csv("combat.csv")
             seq = states(rows)
             took = "WHIP" if "web_whip" in seq else "strike" if ("web_rush" in seq or "traversal_strike" in seq) else "line fire only" if "web_line_fire" in seq else "nothing"
@@ -347,7 +350,8 @@ def mode_roof(a: argparse.Namespace) -> None:
 
     g.send(f"tp {fall_swing.LX} {fall_swing.LY} {fall_swing.LZ + 1} 200", 90)
     time.sleep(2.0)
-    rx, ry, rz, heading = fall_swing.find_roof(fall_swing.LX + 20, fall_swing.LY - 40, 60, 4)
+    cx, cy = (float(v) for v in a.roof_near.split(",")) if a.roof_near else (fall_swing.LX + 20, fall_swing.LY - 40)
+    rx, ry, rz, heading = fall_swing.find_roof(cx, cy, 60, 4)
     print(f"roof {rx:.1f},{ry:.1f},{rz:.1f} heading {heading}", flush=True)
     clear_scene()
     fx, fy = fwd(heading)
@@ -452,6 +456,8 @@ def main() -> None:
     r.add_argument("--deg", default="0")
     r.add_argument("--press", default="hold", choices=["hold", "tap"])
     r.add_argument("--hold", type=float, default=0.6)
+    r.add_argument("--video", action="store_true")
+    r.add_argument("--sound", action="store_true")
     r.add_argument("--facing", default="toward", choices=["toward", "away"], help="a ped faces Trevor or has its back turned")
     r2 = sub.add_parser("air")
     r2.add_argument("--kind", default="ped", choices=["ped", "car"])
@@ -469,6 +475,7 @@ def main() -> None:
     r4.add_argument("--hold", type=float, default=0.6)
     r4.add_argument("--pre-look", default="0/-1/0.3")
     r4.add_argument("--look", default="")
+    r4.add_argument("--roof-near", default="", help="X,Y: where fall_swing.find_roof looks for a roof edge (default: Legion Square +20, -40)")
     r4.add_argument("--video", action="store_true")
     r4.add_argument("--sound", action="store_true")
     r3 = sub.add_parser("heli")
