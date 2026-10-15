@@ -107,7 +107,7 @@ namespace {
 constexpr float kWeakEngine = 400.0f, kWeakTank = 700.0f;
 }  // namespace
 
-int CrossGame::aimedVehicle(int hero, GVec eye, GVec dir) {
+int CrossGame::aimedVehicle(int hero, GVec eye, GVec dir, bool airborne) {
     int arr[1024];
     const int n = shv::worldGetAllVehicles(arr, 1024);
     const int own = PED::IS_PED_IN_ANY_VEHICLE(hero, false) ? PED::GET_VEHICLE_PED_IS_IN(hero, false) : 0;
@@ -121,7 +121,7 @@ int CrossGame::aimedVehicle(int hero, GVec eye, GVec dir) {
         vehicleBox(arr[i], &half, &halfHeight);
         candidates.push_back({arr[i], {p.x, p.y, p.z}, VEHICLE::IS_THIS_MODEL_A_HELI(model) || VEHICLE::IS_THIS_MODEL_A_PLANE(model), half});
     }
-    return vehiclepick::pick({h.x, h.y, h.z}, eye, dir, candidates);
+    return vehiclepick::pick({h.x, h.y, h.z}, eye, dir, candidates, airborne);
 }
 
 bool CrossGame::vehicleBox(int entity, float* half, float* halfHeight) {

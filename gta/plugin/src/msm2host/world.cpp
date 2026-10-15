@@ -834,9 +834,9 @@ void GtaWorld::dropWeapon(uint32_t handle, const Vec3& velocity) {
 }
 
 // ---- the web throw's vehicle and ped (webwhip.h): CrossGame's calls, ours
-int GtaWorld::aimedVehicle(const Mat4& camera) {
+int GtaWorld::aimedVehicle(const Mat4& camera, bool airborne) {
     const GVec eye = toGta(Vec3{camera.r[3].x, camera.r[3].y, camera.r[3].z}), dir = toGta(Vec3{camera.r[2].x, camera.r[2].y, camera.r[2].z});
-    return CrossGame::aimedVehicle(PLAYER::PLAYER_PED_ID(), eye, dir);
+    return CrossGame::aimedVehicle(PLAYER::PLAYER_PED_ID(), eye, dir, airborne);
 }
 
 World::Carryable GtaWorld::carryable(int entity) {

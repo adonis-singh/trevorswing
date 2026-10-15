@@ -536,7 +536,7 @@ public:
         float half = 0.0f, halfHeight = 0.0f;
         Vec3 pos{};
     };
-    virtual int aimedVehicle(const Mat4& /*camera*/) { return 0; }
+    virtual int aimedVehicle(const Mat4& /*camera*/, bool /*airborne*/) { return 0; }
     virtual Carryable carryable(int /*entity*/) { return {}; }
     virtual void carryTake(int /*entity*/) {}
     virtual void carryMove(int /*entity*/, const Vec3& /*to*/, float /*dt*/, float /*turn*/) {}

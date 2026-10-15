@@ -4,6 +4,8 @@
 //     kAircraftBonusDeg, a big rotor disc is easier to aim at), against the cone of its class: a ground vehicle kCarConeDeg (20 degrees, as before) within kCarReach (60 m, was 45 m from the camera), an aircraft (a helicopter or a
 //     plane) kAircraftConeDeg (40 degrees: the camera looks down at Trevor, so a helicopter high above him is near the top edge of the picture, 20 degrees above the view axis, or
 //     off it) within kAircraftReach (170 m from the hero, in 3-D: a helicopter 100 m up and 120 m away is 156 m).
+//   - In the air (the hero off the ground) a car's cone is kCarAirConeDeg (12 degrees): Triangle there is also the web wings, and a car anywhere in a 20 degree cone of a camera that
+//     looks down at the street would take the wings' press.
 //   - The winner is the lowest angle / cone, so an aircraft that fills the cone's edge does not beat a car near the middle, and an aircraft near the middle beats a car near its edge.
 // Distances are from the hero; angles from the camera. Header only: tests/host/vehiclepick_host.cpp.
 #pragma once
@@ -15,7 +17,7 @@
 namespace msm2host::vehiclepick {
 
 inline constexpr float kCarReach = 60.0f, kAircraftReach = 170.0f;
-inline constexpr float kCarConeDeg = 20.0f, kAircraftConeDeg = 40.0f, kAircraftBonusDeg = 10.0f;
+inline constexpr float kCarConeDeg = 20.0f, kCarAirConeDeg = 12.0f, kAircraftConeDeg = 40.0f, kAircraftBonusDeg = 10.0f;
 
 struct Candidate {
     int id = 0;
@@ -25,7 +27,7 @@ struct Candidate {
 };
 
 // The id of the picked candidate, 0 for none. `hero` the hero's position, `eye` / `dir` the camera's position and forward (unit).
-inline int pick(const GVec& hero, const GVec& eye, const GVec& dir, const std::vector<Candidate>& candidates) {
+inline int pick(const GVec& hero, const GVec& eye, const GVec& dir, const std::vector<Candidate>& candidates, bool airborne = false) {
     constexpr float kDeg = 0.017453293f;
     int best = 0;
     float bestScore = 1.0f;
@@ -41,7 +43,7 @@ inline int pick(const GVec& hero, const GVec& eye, const GVec& dir, const std::v
         float bonus = c.aircraft ? std::atan(c.radius / l) : 0.0f;
         bonus = bonus > kAircraftBonusDeg * kDeg ? kAircraftBonusDeg * kDeg : bonus;
         const float angle = std::acos(cosine) - bonus;
-        const float score = (angle > 0.0f ? angle : 0.0f) / ((c.aircraft ? kAircraftConeDeg : kCarConeDeg) * kDeg);
+        const float score = (angle > 0.0f ? angle : 0.0f) / ((c.aircraft ? kAircraftConeDeg : airborne ? kCarAirConeDeg : kCarConeDeg) * kDeg);
         if (score < bestScore || (best == 0 && score <= 1.0f)) best = c.id, bestScore = score;
     }
     return best;

@@ -28,7 +28,7 @@ static GVec Place(float pitchDeg, float yaw, float up, float dist) {
     // the view axis is rotated by yaw about up and by `up` about the camera's right: for small yaw this is exact enough for 20 .. 40 degree tests
     return {e.x + dist * std::cos(el) * std::sin(az), e.y + dist * std::cos(el) * std::cos(az), e.z + dist * std::sin(el)};
 }
-static int Pick(const std::vector<Candidate>& c, float pitch = -15.0f) { return vehiclepick::pick(kHero, Eye(), View(pitch), c); }
+static int Pick(const std::vector<Candidate>& c, float pitch = -15.0f, bool air = false) { return vehiclepick::pick(kHero, Eye(), View(pitch), c, air); }
 
 int main() {
     {  // 1. A car ahead: picked up to 60 m from the hero (it was 45 m from the camera), not beyond.
@@ -38,6 +38,11 @@ int main() {
     {  // 2. A car: 20 degrees of cone as before.
         Check(Pick({{1, Place(-15, 15, 0, 20), false, 2.5f}}) == 1, "a car 15 degrees off the axis is picked");
         Check(Pick({{1, Place(-15, 25, 0, 20), false, 2.5f}}) == 0, "a car 25 degrees off the axis is not (a big car's radius does not widen the cone)");
+    }
+    {  // 2b. In the air a car's cone is 12 degrees (Triangle there is the wings too); an aircraft's is not narrowed.
+        Check(Pick({{1, Place(-15, 8, 0, 20), false, 2.5f}}, -15.0f, true) == 1, "in the air, a car 8 degrees off the axis is picked");
+        Check(Pick({{1, Place(-15, 15, 0, 20), false, 2.5f}}, -15.0f, true) == 0, "in the air, a car 15 degrees off the axis is not (on the ground it is)");
+        Check(Pick({{2, Place(-15, 30, 0, 90), true, 7.0f}}, -15.0f, true) == 2, "in the air, a helicopter 30 degrees off the axis is picked");
     }
     {  // 3. A helicopter far above: 100 m up and 120 m away, the camera tilted up so that it is 15 degrees above the axis (near the picture's top edge).
         const GVec heli{0, 120, 100};

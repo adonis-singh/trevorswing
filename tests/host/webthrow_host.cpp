@@ -157,7 +157,7 @@ struct FloorWorld final : World {
         t.taken = true, t.handle = 77, t.hand = {pedM.r[3].x + 0.3f, 1.0f, pedM.r[3].z};
         return t;
     }
-    int aimedVehicle(const Mat4&) override { return hasVehicle ? kVehicle : 0; }
+    int aimedVehicle(const Mat4&, bool) override { return hasVehicle ? kVehicle : 0; }
     Carryable carryable(int e) override {
         if (e == kVehicle && hasVehicle) return vehicle;
         if (e == kPed && hasPed && !dead && !weapon) return {Carryable::Kind::Ped, 0.4f, 0.9f, {pedM.r[3].x, pedM.r[3].y, pedM.r[3].z}};

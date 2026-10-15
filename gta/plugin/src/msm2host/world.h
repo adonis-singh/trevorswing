@@ -126,7 +126,7 @@ public:
     void dropWeapon(uint32_t handle, const Vec3& velocity) override;
     // The web throw's vehicle and ped (webwhip.h): CrossGame's aim, box and carry calls (ours); a ped is carryable alive, on foot and unarmed.
     void setCross(CrossGame* c) { cross_ = c; }
-    int aimedVehicle(const Mat4& camera) override;
+    int aimedVehicle(const Mat4& camera, bool airborne) override;
     Carryable carryable(int entity) override;
     void carryTake(int entity) override;
     void carryMove(int entity, const Vec3& to, float dt, float turn) override;
