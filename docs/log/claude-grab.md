@@ -104,3 +104,14 @@ tests/host: vehiclepick_host.cpp (new), webstrike_host.cpp, webthrow_host.cpp, p
 - The throw of a helicopter after tilting the camera up goes flat (the default aim), see above.
 - No explosion of the helicopter at its impact was checked frame by frame; a plane was not tried; a helicopter in motion (not hovering) was not tried (only the pilot's hover mission); a ped list of 40+ peds (the frame time) was not tried.
 - A person's grab in the air from the start of the jump (the line fire's slowing of the fall) is MSM2's own and was left.
+
+## Lead review (claude, 2026-10-15)
+
+- Stacked on main e29db2175 (12 commits, no conflict); the tree and the plugin build; [run] webshooter_host, enemy_host, synced_guest_host, takedown_press_host,
+  finisher_press_host, webwhip_host, webthrow_host, webstrike_host, vehiclepick_host, ranged_target_host, stairs_host, ground_host pass. Nothing under port/.
+- Sheets looked at: the helicopter (36 frames): the web goes up to it from his hand; it then HANGS in place high above for about two seconds while he holds the
+  line (the whip state's own line and hold phase, 1.4 s, before the pull), then comes down along the web in under a second, goes round him with the rotor
+  blurred and is thrown low. The wait at the top reads slow; to show the user and ask. The roof (15 frames): off the edge, falling, the ped comes up to him,
+  is swung round, he hangs, then falls on to the street and lands.
+- Not run live by the lead; the worker's live numbers stand. The lead's own concern for play: in the air, Triangle near a vehicle (12 degrees) or an aircraft
+  (40 degrees) now grabs it instead of opening the wings; told the user.
