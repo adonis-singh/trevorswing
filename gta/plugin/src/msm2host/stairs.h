@@ -39,8 +39,9 @@ public:
     static constexpr float kMinRiser = 0.08f, kFlat = 0.02f, kHold = 0.3f;
     // The smoothing's weight comes in and goes out over these (s).
     static constexpr float kBlendIn = 0.25f, kBlendOut = 0.25f;
-    // The lift never exceeds this (half a stair plus the settle of the mover's ease).
-    static constexpr float kMaxLift = 0.3f;
+    // The lift never exceeds this: the mover hovers 0.25 .. 0.57 m over the treads going down a 34 degree slope at a run (live, 285,-300), and a cap of
+    // 0.3 m left the drawn body on the mover's own 4 .. 10 cm pulses there.
+    static constexpr float kMaxLift = 0.6f;
     // The drawn height follows the window's mean over this distance of travel (m; the time is that over his speed, within kFollowMin ..
     // kFollowMax s): it smooths the steps the rays' crossing of a riser makes without lagging on a slope by more than 5 cm. The lift
     // decays with kDecay (s) when it does not apply.
