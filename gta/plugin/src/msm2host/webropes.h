@@ -13,6 +13,7 @@
 // instances (the drawer builds the tube from the points).
 #pragma once
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -40,6 +41,9 @@ public:
     // +0x8a0 is the render block's +0xa0, the list's model count) and WebConeEndModel; world answers the cones'
     // sweeps and rays. Both outlive this; ropes created afterwards get them.
     void assets(const msm2::WebLook& look, World& world);
+    // The GTA vehicle the web throw holds (0 none): the one vehicle a rope with a far entity (f984 1: the lines of a grab or a melee move) may end on. Such a rope's end
+    // queries are MSM2's entity-only ones; the World has no geometry of a ped, so they answer nothing for a ped and this vehicle's boxes for the throw's lines.
+    void grabbedVehicle(std::function<int()> vehicle);
     // A rope's end cone instance (rope +0x8dc), null without one: the model's world frame and its joints' model-space
     // matrices in the cone model's joint order.
     struct Cone {
