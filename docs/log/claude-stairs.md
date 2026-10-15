@@ -410,3 +410,68 @@ At a run the host's speed is 5.2 .. 5.6 m/s against GTA's own 2.5, so those rows
 | long | down | walk | 1.5 / 1.1 | 5.6 / 80.2 / 3.3 | 4.5 / 141.0 / 5.4 | 0.82 / 16.46 / 0.90 | 9.9 / 28.1 / 23.5 | 0.195 / 0.005 |
 | long | up | run | 2.5 / 5.6 | 8.6 / 189.0 / 13.2 | 10.4 / 370.9 / 15.8 | 1.45 / 53.66 / 3.43 | 6.1 / 5.9 / 10.5 | 0.255 / 0.014 |
 | long | up | sprint | 2.5 / 9.8 | 13.2 / 52.9 / 25.2 | 11.5 / 94.5 / 31.4 | 2.72 / 12.99 / 6.21 | 8.7 / 20.7 / 22.5 | 0.005 / 0.005 |
+
+Pelvis, head and camera numbers are per 60 Hz frame; the reference's own pelvis acceleration is a stride's bounce (5 .. 11 mm), so "after" within about 2x of it is the gait's own motion, and a number far over it is a snap.
+Not separable from the table: s285 down walk's camera (64.8 -> 60.4 mm) and the zig's (239 -> 202 mm) are the camera's pull-in at a landing's edge (below), unchanged by round three.
+
+## Feet [run: data/scratch/claude-stairs4/feet.py, tse_ray under each toe bone; lower toe minus the tread box top under it, frames on the stairs: p5 / median / p95 (m); frames with the lower toe more than 5 cm under the tread]
+
+| run | GTA's own Trevor | before (st5) | after (st17, st18) |
+|---|---|---|---|
+| long up walk | -0.050 / +0.093 / +0.195, 18 of 370 | -0.226 / -0.091 / +0.086, 341 of 527 | -0.077 / +0.029 / +0.180, 64 of 529 |
+| s285 up walk | -0.163 / +0.069 / +0.213, 26 of 302 | -0.326 / -0.138 / +0.057, 314 of 450 | -0.141 / +0.019 / +0.265, 125 of 457 |
+| long down walk | +0.004 / +0.071 / +0.186, 8 of 443 | -0.177 / +0.006 / +0.096, 198 of 605 | -0.133 / +0.023 / +0.150, 72 of 605 |
+| s285 down walk | +0.024 / +0.112 / +0.256, 0 of 370 | (st5 s285_down_s0.61_old: not in this table) | -0.136 / +0.022 / +0.168, 95 of 486 |
+| legion up jog | -0.047 / +0.045 / +0.157, 5 of 139 | -0.136 / +0.020 / +0.041, 59 of 214 | -0.047 / +0.022 / +0.094, 9 of 214 |
+| legion down jog | +0.034 / +0.054 / +0.195, 0 of 143 | | -0.067 / +0.021 / +0.094, 13 of 214 |
+
+So the feet are in the treads far less than before (341 -> 64, 314 -> 125, 198 -> 72, 59 -> 9 of the frames) but still more than GTA's own Trevor, whose lower toe is over the tread in nearly every frame (median +0.05 .. +0.11 against
++0.02 .. +0.03). The clips have no leg IK; the raise is a compromise between the toe in the tread and the body floating over it.
+
+## What I saw [run: contact sheets and consecutive frames of the recordings; the side by sides below]
+
+- Strobing (the headline), 12 consecutive 60 fps frames of the long stairs, walk, cropped on him (`out/strip12_old.png`, `strip12_new.png`; both rows in `out/both6.png`): before (st5), the legs are in a different pose in
+  every frame (feet together, left leg lifted, right leg lifted, ...: not a stride); after (st18), consecutive frames are nearly identical and the legs move a little at a time. This is the flicker the user saw.
+- Contact sheets of `sbs_legion_up_jog` and `sbs_long_up_run` (12 frames across each, GTA's own Trevor left, hosted right): the hosted hero climbs in an even stride, the camera is steady behind and above him.
+  The hosted hero is larger in the picture (MSM2's follow camera sits closer than GTA's). At the start of `sbs_long_up_run` the hosted camera is close behind him for the first frames (the camera easing out after the teleport, as I read the
+  numbers; not examined further) .
+- The camera's pull-in: `out/cam_pop_s285_down.png` (12 consecutive frames from the pop at game frame 14215 of s285_down_s0.61_host): the camera stands on the top landing behind a wall, and a grey ledge (the landing's edge) in the
+  foreground rises in the picture over the last frames: a jump of the picture, not of the body.
+I could not watch video as video: I read consecutive frames and strips. "Full speed and quarter speed" below means the frames of the recordings at 60 fps one after the other, and `sbs_legion_down_jog_q.mp4` (4x slower).
+
+## What still snaps [run: stairs_an.py on st17, st18]
+
+1. **The camera's pull-in at a landing's edge, going down** (not fixed). s285 down walk: at game frame 14215 the camera moves 0.348 m in one frame, then 0.28, 0.24, 0.2, 0.16 ... (camera height acceleration 60 mm against GTA's own 2.6);
+   long stairs down walk: 0.152 m at frame 19665 (23.5 mm, own 9.9); zig up 285,-300: 0.535, 0.448, 0.384, 0.330, then **1.025 m in one frame** (frame 21897, 202 mm, own 8.2). Legion and every climb: none (1 .. 3 mm).
+   Cause [run: the offline replay of the s285 down walk, tse_game with a print in the camera's collision line, `data/scratch/claude-stairs4/off/dn2.err`; the ported camera's CameraCollisionLine_Query]: the camera stands against a wall at the back
+   of the top landing, 4.2 m behind him (boom 4.5 m, sphere 0.25 m). He walks down, the camera's height falls 12 mm a frame with his; at game frame 191 the sphere's bottom crosses the landing's top face at its edge (landing at 52.969,
+   camera centre 53.218 - 0.25 = 52.968, 2 mm into it) and the sweep that had no hit now has one at 1.685 m: the boom is shortened by 2.5 m in one frame, and MSM2's own ease (about 17 % a frame) takes it in over ten frames.
+   That is the ported camera doing what it does at an edge in the way of its boom; MSM2's maps have ramps, not a landing and a drop. GTA's own camera never does.
+   What I tried [run, offline, then dropped]: a display filter on `Output::camera` that follows the ported camera outward at once and inward at most 1.5 m/s while he is on stairs, along the same line from him, only while the sphere (0.1 m) sweep from the
+   ported camera to the drawn one is free. It smoothed the first 12 frames (steps 0.055 m instead of 0.39 .. 0.08) and then jumped 1.375 m at frame 208, when the edge crosses the line of sight itself (0.15 m lower than the sphere's graze, 12 frames later at this speed): the
+   way is blocked and the camera has to be where the ported one is. A camera that does not snap there has to start moving before the edge reaches the boom (anticipation: e.g. sweeps with larger spheres, or a boom that shortens with the height drop) and that is a
+   change to the ported camera's behaviour on all geometry; I did not ship a filter that moves the jump. Not done.
+2. **The sprint and the long run's camera** (10 .. 22 mm against 6 .. 9): the camera's own motion at 5 .. 10 m/s; no pops (largest step per frame 0.09 .. 0.1 m at 5 .. 10 m/s of travel).
+3. **The body at a run down 285,-300** (pelvis acceleration p99 43 mm against GTA's 8.6 at 2.5 m/s, head screen y 17.7 px against 1.45): the next section.
+
+## Round three, last change (this round): the descent at a jog or run [ours]
+
+The drawn height going down at 5 m/s followed the staircase window's mean over one frame (kFollowDistance 0.06 m / speed, min 17 ms): each tread entering the window moves the mean by 3 .. 5 cm, and the mover itself hovers 0.25 .. 0.57 m over the treads
+in pulses of 4 .. 10 cm. Offline (tse_game, `data/scratch/claude-stairs4/offrun.sh`, offstat.py: the drawn z's step-to-step change on the staircase frames; baseline = f5843c497), 285,-300 down at a run (stick 32767, 72 frames on the stairs): the step's change p99 47.5 mm, jerk 80.8 mm,
+the pulses -45 / -86 / -69 / -53 / -45 / -87 every four frames in the series (one per tread). `StairSmoother`: going down (the grade of the mover's path below 0) the follow takes at least kDescendFollowMin = 0.07 s, and the extra lag that gives
+on the slope (grade x speed x the extra time) is added to the goal so the body stays where kDescendRaise was tuned (offline the drawn height over the tread: median +0.151 m against +0.116 m before at the run; walking: unchanged follow, 0.11 m).
+Offline, before -> after (step's change p99, mm / jerk p99): 285 down run 47.5 / 80.8 -> 19.7 / 23.9; 285 down walk 8.6 / 12.6 -> 6.6 / 9.1; Legion down jog 4.3 / 4.3 -> 3.2 / 3.2; long down walk 2.8 / 4.6 -> 2.3 / 3.5; long down run 12.9 / 10.8 -> 7.2 / 3.1;
+climbing unchanged (285 up run 14.0 / 16.7, up walk 3.5 / 5.6 both builds: climbing uses the old follow). I first tried the same longer follow with the full lag led out and on climbs too: climbing a run got worse at the entry and exit (14 -> 19 mm), the descent's body
+then sat 3 cm high at walking pace (stairs_host's raise check failed at 0.0498 against 0.06): hence descents only and the extra lag only.
+[run] Live: see the end of this section.
+
+## Tests and mutants [run, this round, tools/capped.sh, ulimit -c 0]
+
+ctest: stairs_host, stairs_probe_host, stairs_climb_host, ground_host, groundexit_world, groundexit_host, handback_host, combat_camera_host, dodge_host, jump_to_air_host, melee_land_host: 11 of 11 pass (plugin and tests built from this branch).
+- The run graph's slope hold: `stairs_climb_host` already checks it (the graph's layer instance: its phase step per frame under 0.05 and its duration over 0.5 s while on the stairs). Mutants, each rebuilt and run: the hold returns at once (stairSlopeVar a no-op): FAILS, up3 walk phase step 0.493, duration 0.0336 s; up7 walk 0.366;
+  the hold's gate on the smoother inverted (`!onStairs` -> `onStairs`): FAILS the same way; kStairSlope 0 -> 25 degrees: FAILS on the duration (0.378 s) for up3, up7, down7 at walk and stroll.
+- Added `stairs_host`: a mover hovering 0.55 m over the treads going down (the lift's cap): the drawn body must come down onto them. Mutant kMaxLift 0.6 -> 0.3: FAILS (mean 0.379 m over the tread against 0.258); before it was not caught.
+  Also added: going down at 1 m/s and over, the change of the per-frame step under 6 mm (kDescendFollowMin). Mutants: kDescendFollowMin 0.07 -> 0.017: FAILS at 1.5 (0.0078), 3 (0.0140), 6 m/s (0.0180); the lead dropped: FAILS the within-0.16-m-of-the-tread check (0.27 .. 0.40) and the hover case.
+- Mutants of the other round-three changes, existing checks [run]: no lift held across a frame without a walkable surface (`sinceStairs_` branch off): FAILS (stairs_host: 0.0092 m step; the hover case); kDescendRaise 0.12 -> 0: FAILS (the descending raise's mean 0.011 .. 0.043 m against 0.06); kClimbRaise 0.28 -> 0: FAILS (the climbing raise, 0.059 .. 0.075 against 0.1);
+  kRaiseRate 0.25 -> 25: FAILS stairs_host and stairs_climb_host (entry steps 0.036 .. 0.059 m, 2 standing frames).
+- Not tested offline: the camera (not changed); the wiring of `stairSlopeVar` is the mutant above; `stairs_raise` live numbers are the feet table.
