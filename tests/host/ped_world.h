@@ -97,7 +97,9 @@ struct PedWorld final : World {
             WorldPed w;
             w.entity = id;
             w.m = p.m;
-            w.visible = true;
+            // As GtaWorld::peds: visible is a clear line from the hero's chest to the ped's (the walls block it); the ranged pick takes the visible peds only.
+            RayHit blocked;
+            w.visible = !sweep({center.x, center.y + 1.2f, center.z}, {p.m.r[3].x, p.m.r[3].y + 1.2f, p.m.r[3].z}, 0.0f, blocked);
             w.inAir = p.m.r[3].y > 0.3f;  // a ped the test holds above the floor (a launched enemy)
             w.heightAbove = p.m.r[3].y;
             w.botFlags = p.botFlags;
