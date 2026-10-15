@@ -4,6 +4,15 @@ Worktree data/worktrees/claude-phase1 (branch claude-phase1), scratch data/scrat
 
 ## Handoff
 
+**PAUSED by the user on 2026-10-15 16:33 ("pause all work").** Nothing runs: both workers stopped, their units stopped, the test game stopped,
+the GTA lock free. The merge loop (tmux `merge`) is idle and was left running. Unmerged work to pick up on resume:
+- branch claude-stairs3 (data/worktrees/claude-stairs3): round three of the stairs, 10+ commits not reviewed (headline finding in its commits: the run
+  graph's slope variable held to 0 on stairs, the legs strobed at 60 Hz); a follow-up worker (claude-stairs4) was writing its log section and tests in that
+  worktree when stopped; its final recordings st17 / st18 may be incomplete. Not merged, not live-checked by the lead.
+- branch claude-weblineend (data/worktrees/claude-weblineend): the grab's web lines ending on the ground beside the target (the user's note on clip 20);
+  stopped early, partial. Not merged.
+- open user notes: docs/feedback/2026-10-13-play-session.md (the late web-zip deaths not reproduced, details asked; the heli's line-and-hold wait).
+
 **State on 2026-10-13 night (section (47); read this block first):** the user cut Phase 1 to a final scope (AGENTS.md "Phase 1 final
 scope"): 1 web shots from the wrist and the web's look (ACCEPTED), 2 the webbed ped's pose (ACCEPTED), 3 the air combo's height and
 end (ACCEPTED on v4), 4 crash safety and a soak run (done and merged, c027efc27; docs/log/claude-robust.md and section (48)), 5 his own play session at this machine with a PS5
