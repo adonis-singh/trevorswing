@@ -49,10 +49,13 @@ public:
     static constexpr float kSettle = 0.35f, kSettled = 0.05f;
     // The run graph's slope variable (degrees) is held to this on stairs (Ported::stairSlopeVar).
     static constexpr float kStairSlope = 0.0f;
-    // Climbing, the drawn body is raised by kClimbRaise m (the harness sweeps it: ctl stairs_raise): the toes are ahead of the body over higher treads, and
-    // the ramp through the treads' middles, with GTA's flat-ground clips (no leg IK), puts the lower toe a median 8 .. 14 cm into the treads (the user
-    // sees the feet go into the steps; GTA's own Trevor 7 .. 9 cm over). The weight is the filtered grade of the mover's path over kClimbGrade.
-    static constexpr float kClimbGrade = 0.3f, kClimbFollow = 0.15f;
+    // Climbing, the drawn body is raised by g_stairsRaise (m) times the grade of the mover's path (rise over run, filtered over kClimbFollow s, 0 going
+    // down): the toes are ahead of the body over higher treads, and the ramp through the treads' middles with GTA's flat-ground clips (no leg IK) puts
+    // the lower toe a median 8 .. 15 cm into the treads (GTA's own Trevor: 7 .. 9 cm over). Swept live on the long stairs (grade 0.5, 0.14 m brought the
+    // lower toe to +4 cm median) and 285,-300 (grade 0.73, 0.10 m left -6 cm): 0.28 m per unit of grade.
+    static constexpr float kClimbFollow = 0.15f, kClimbRaise = 0.28f;
+    // The raise comes and goes no faster than this (m/s: 4 mm a frame, under the walk's own climb of 6 mm): faster it is a step at a staircase's entry.
+    static constexpr float kRaiseRate = 0.25f;
     // The weight of the smoothed height by horizontal speed (m/s): none below kStill, all from kMoving.
     static constexpr float kStill = 0.1f, kMoving = 0.3f;
 
@@ -88,6 +91,7 @@ private:
     float sinceStairs_ = 1e9f;
     float blend_ = 0.0f;  // 0 .. 1: how much of the stairs' smoothing is on
     float grade_ = 0.0f;  // the mover's rise over run, filtered over kClimbFollow
+    float raise_ = 0.0f;  // the climbing raise now (m), rate limited
 };
 
 }  // namespace msm2host
