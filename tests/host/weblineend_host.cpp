@@ -28,7 +28,6 @@ struct Ends {
 Ends Measure(const Result& r) {
     Ends e;
     for (const Result::RopeFrame& f : r.ropeLog) {
-        if (f.state != "web_line_fire" && f.state != "web_whip" && f.state != "synced_throw") continue;
         int per[11]{};
         int n = 0;
         for (const Result::RopeFrame::Rope& p : f.ropes) {
@@ -120,7 +119,23 @@ int main(int argc, char** argv) {
             onPed(r, e, name);
         }
     }
-    {  // the line is blocked: MSM2 offers the ranged pick the peds in sight only (the host's WorldPed::visible, a clear line chest to chest), so a ped behind a wall has no grab, no line
+    for (const float dist : {1.0f, 2.0f, 5.0f}) {  // a tap is the strike: the line fire's two lines to the ped, then the zip to it and the melee move (web_rush_to_melee)
+        for (const bool aware : {true, false}) {
+            PedWorld w;
+            w.ped[7].m = PedAt(0, dist);
+            w.ped[7].aware = aware;
+            Script sc = held;
+            sc.yFrames = 6, sc.frames = 360;
+            const Result r = Run(argv, w, sc);
+            const Ends e = Measure(r);
+            const std::string name = std::string("Y tapped, ") + (aware ? "aware" : "unaware") + " ped " + std::to_string(int(dist * 10)) + " dm ahead";
+            show(name.c_str(), r, e);
+            Check(r.frames("web_line_fire") > 0 && r.frames("web_whip") == 0 && e.ropeFrames > 0, name + ": the strike, its lines are out: " + r.sequence());
+            Check(e.worst < 0.45f && e.onGround == 0 && e.lost == 0, name + ": every line ends within the ped's body, knocked about as it is (" + std::to_string(e.worst) + " m)");
+        }
+    }
+    {  // the line is blocked: MSM2's ranged pick (its collider's sweeps and rays from the camera to the target, rangedtarget.cpp IssueSweep / IssueRay / clear()) offers no ped behind a wall,
+       // so there is no grab and no line; the lines themselves cannot be blocked (their end queries are entity-only). Mutant: those three answering no hit, the grab is made through the wall.
         PedWorld w;
         w.ped[7].m = PedAt(0, 5);
         w.walls.push_back({{-4, 0, 2.0f}, {4, 4, 2.2f}});
