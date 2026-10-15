@@ -4556,11 +4556,11 @@ private:
             // Every enemy is a candidate (the user's rule); animals and peds the WAM does not list are not. [ours] The enemy list reaches kEnemyRadius (50 m) and the pick 60 m
             // (kWebStrikeReachScale): a ped listed farther out is a candidate too (the list holds no rider, World::peds).
             const float dx = p.m.r[3].x - xf_.r[3].x, dy = p.m.r[3].y - xf_.r[3].y, dz = p.m.r[3].z - xf_.r[3].z;
-            const bool far = enemy == enemies_.end() && dx * dx + dy * dy + dz * dz > kEnemyRadius * kEnemyRadius;
-            if (!handle || (enemy == enemies_.end() && !far)) continue;
+            const bool beyond = enemy == enemies_.end() && dx * dx + dy * dy + dz * dz > kEnemyRadius * kEnemyRadius;
+            if (!handle || (enemy == enemies_.end() && !beyond)) continue;
             HostRangedTarget::Ped r;
             r.entity = p.entity, r.handle = handle, r.m = p.m, r.velocity = p.velocity;
-            r.dead = p.dead, r.ragdoll = p.ragdoll, r.inAir = p.inAir, r.rider = !far && enemy->rider;
+            r.dead = p.dead, r.ragdoll = p.ragdoll, r.inAir = p.inAir, r.rider = !beyond && enemy->rider;
             r.boundsY = wam_->boundsCenterHeight(wam_->actorOf(handle));
             r.targetFlags = PedTargetFlags(p);
             f.peds.push_back(r);

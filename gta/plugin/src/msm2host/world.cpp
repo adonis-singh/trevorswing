@@ -595,13 +595,13 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
         // themselves ignored.
         // [ours] Past kNearLos the test runs on every fourth frame of the ped's own phase and the answer is kept in between: the host lists peds out to 64 m for the web grab's pick
         // (rangedtarget.h kWebPedListRadius) and a synchronous shape test a ped a frame is the cost of listing them.
-        const bool near = length(pos - center) <= kNearLos;
+        const bool inner = length(pos - center) <= kNearLos;
         const auto cached = losFar_.find(e);
-        if (near || cached == losFar_.end() || (losTick_ + unsigned(e)) % kFarLosEvery == 0) {
+        if (inner || cached == losFar_.end() || (losTick_ + unsigned(e)) % kFarLosEvery == 0) {
             const GVec a = toGta(center + Vec3{0.0f, 1.2f, 0.0f}), b = toGta(pos + Vec3{0.0f, 1.2f, 0.0f});
             const LosHit h = los(a, b, 1 | 16, player);
             p.visible = !h.any || h.entity == e;
-            if (!near) losFarNow[e] = p.visible;
+            if (!inner) losFarNow[e] = p.visible;
         } else {
             p.visible = cached->second;
             losFarNow[e] = p.visible;

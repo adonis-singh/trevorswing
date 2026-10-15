@@ -152,8 +152,8 @@ struct WhipCarry {
             float rt, yt;
             circle(in, &rt, &yt);
             if (tPull == 0.0f) {  // the duration is fixed at the first frame, from where the thing is then
-                const float far = std::hypot(r0 - rt, y0 - yt);
-                pullLength = in.pullTime + std::fmin(std::fmax(far - kPullNear, 0.0f) / kPullSpeed, kPullExtraMax);
+                const float gap = std::hypot(r0 - rt, y0 - yt);
+                pullLength = in.pullTime + std::fmin(std::fmax(gap - kPullNear, 0.0f) / kPullSpeed, kPullExtraMax);
             }
             tPull += in.dt;
             const float s = pullLength > 1e-4f ? std::fmin(tPull / pullLength, 1.0f) : 1.0f;
