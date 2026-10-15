@@ -259,6 +259,53 @@ def mode_air(a: argparse.Namespace) -> None:
         host_idle(20)
 
 
+def mode_roof(a: argparse.Namespace) -> None:
+    """Off a ledge: Trevor runs off a Legion Square roof edge (fall_swing.find_roof), the host's own fall takes him, the camera looks down and Y is held at a ped in the street."""
+    import fall_swing  # find_roof's ray grid over Legion Square
+
+    g.send(f"tp {fall_swing.LX} {fall_swing.LY} {fall_swing.LZ + 1} 200", 90)
+    time.sleep(2.0)
+    rx, ry, rz, heading = fall_swing.find_roof(fall_swing.LX + 20, fall_swing.LY - 40, 60, 4)
+    print(f"roof {rx:.1f},{ry:.1f},{rz:.1f} heading {heading}", flush=True)
+    clear_scene()
+    fx, fy = fwd(heading)
+    px, py = rx + fx * (2 + a.dist), ry + fy * (2 + a.dist)
+    pz = ground(px, py, fall_swing.LZ)
+    ped = spawn_ped(px, py, pz, (heading + 180) % 360) if a.kind == "ped" else spawn_car(px, py, pz, (heading + 90) % 360)
+    print(f"target {a.kind} at {px:.1f},{py:.1f} on the street z {pz:.1f}", flush=True)
+    place((rx, ry, rz, heading))
+    host_idle()
+    time.sleep(1.0)
+    cap = Cap(f"roof_{a.kind}", a.sound) if a.video else None
+    g.send("log combat")
+    g.send("pad ly=1")
+    t0 = time.time()
+    while time.time() - t0 < 6:
+        s = g.parse(g.send("swing"))
+        if s["state"] in ("fall", "jump"):
+            break
+        time.sleep(0.02)
+    g.send("pad off")
+    if a.pre_look:
+        prx, pry, psecs = (float(v) for v in a.pre_look.split("/"))
+        g.send(f"pad rx={prx} ry={pry}")
+        time.sleep(psecs)
+        g.send("pad off")
+    time.sleep(a.wait)
+    press(a.hold, 6.0, a.look)
+    g.send("log off")
+    if cap:
+        cap.stop()
+    rows = read_csv("combat.csv")
+    seq = states(rows)
+    zs = [float(r["z"]) for r in rows if r["host"] == "web_whip"]
+    print(f"ROOF {a.kind} dist {a.dist:g}: {seq}")
+    if zs:
+        print(f"   z in web_whip: first {zs[0]:.2f} last {zs[-1]:.2f} min {min(zs):.2f} max {max(zs):.2f}; roof z {rz:.2f}, street z {pz:.2f}", flush=True)
+    keep(1)
+    g.send(f"delete {ped}")
+
+
 def mode_heli(a: argparse.Namespace) -> None:
     spot = open_spot()
     trial = 0
@@ -331,6 +378,15 @@ def main() -> None:
     r2.add_argument("--look", default="", help="RX/RY/FROM/TO steps of the right stick, seconds from the press")
     r2.add_argument("--video", action="store_true")
     r2.add_argument("--sound", action="store_true")
+    r4 = sub.add_parser("roof")
+    r4.add_argument("--kind", default="ped", choices=["ped", "car"])
+    r4.add_argument("--dist", type=float, default=14.0, help="metres past the roof edge")
+    r4.add_argument("--wait", type=float, default=0.3, help="seconds after the pre-look before the press")
+    r4.add_argument("--hold", type=float, default=0.6)
+    r4.add_argument("--pre-look", default="0/-1/0.3")
+    r4.add_argument("--look", default="")
+    r4.add_argument("--video", action="store_true")
+    r4.add_argument("--sound", action="store_true")
     r3 = sub.add_parser("heli")
     r3.add_argument("--up", default="30,60,100")
     r3.add_argument("--ahead", type=float, default=60.0)
@@ -349,7 +405,7 @@ def main() -> None:
     g.send("one_hit 1")
     g.send("maxwanted 0")
     g.send("hud 0")
-    {"reach": mode_reach, "air": mode_air, "heli": mode_heli}[a.mode](a)
+    {"reach": mode_reach, "air": mode_air, "heli": mode_heli, "roof": mode_roof}[a.mode](a)
 
 
 if __name__ == "__main__":

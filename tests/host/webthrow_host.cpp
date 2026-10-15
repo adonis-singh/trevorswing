@@ -1641,17 +1641,6 @@ int main(int argc, char** argv) {
                     for (size_t i = frame; i < frame + size_t(f); ++i) lo = std::fmin(lo, r.heroPath[i].y), hi = std::fmax(hi, r.heroPath[i].y), thingMin = std::fmin(thingMin, std::fabs(r.thingPath[i].y - r.heroPath[i].y));
                 frame += size_t(f);
             }
-            if (std::getenv("WEBTHROW_PULL")) {
-                size_t fr = 0;
-                for (const auto& [n, f] : r.states) {
-                    if (n == "web_whip")
-                        for (size_t i = fr; i < fr + size_t(f); i += 3) {
-                            const Vec3 d{r.thingPath[i].x - r.heroPath[i].x, r.thingPath[i].y - r.heroPath[i].y, r.thingPath[i].z - r.heroPath[i].z};
-                            std::printf("    +%3zu thing %.2f m from the hero (horizontal %.2f, %+.2f up)\n", i - fr, std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z), std::hypot(d.x, d.z), d.y);
-                        }
-                    fr += size_t(f);
-                }
-            }
             Check(hi - lo < 0.02f, name + ": the hero's height holds through the web throw (" + std::to_string(hi - lo) + " m of change)");
             Check(thingMin < 2.0f, name + ": the vehicle is pulled up to his height (" + std::to_string(thingMin) + " m off at the nearest)");
             Check(w.carryTakes == 1 && w.carryThrows == 1, name + ": taken once, thrown once");
