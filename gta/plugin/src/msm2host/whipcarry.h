@@ -33,6 +33,12 @@ struct WhipCarry {
     static constexpr float kClear = 2.5f, kLift = 0.8f;
     static constexpr float kThrowSpeed = 42.0f, kThrowPitch = 0.165f;
     static constexpr float kTurnMax = 12.0f;  // rad/s: the cap of the spin handed to the vehicle
+    // OURS (the user, 2026-10-15: "make it easier to get helis with this and think about how it looks when i'm on the ground and it do that to something so high above me"): the pull
+    // of a far thing takes longer than the state's yank duration (+0x344, 0.5 s for a car 17 m away), or it would cross 100 m in half a second: beyond kPullNear (20 m) from the
+    // circle the pull takes kPullExtra more seconds per metre ("1 / kPullSpeed" below 120 m/s of mean speed), at most kPullExtraMax (0.9 s), so a helicopter 150 m away arrives in
+    // 1.4 s at a mean 110 m/s (the smoothstep's peak is 1.5 times it) and one 40 m away in 0.67 s. The state goes on with its own phases meanwhile (the spin starts while it is
+    // still coming in); the circle begins when the pull ends.
+    static constexpr float kPullNear = 20.0f, kPullSpeed = 120.0f, kPullExtraMax = 0.9f;
     // OURS: the bearing (atan2(x, z) seen from the hero) falls through the pose's sweep: from the front to the hero's left (+x to -x), as the target goes on the circle.
     static constexpr float kSense = -1.0f;
     static constexpr float kOmegaMax = 24.0f;  // rad/s: the fastest the circle is run to meet the aim at the release (a spin at 3 loops a second is 18.8)
@@ -43,6 +49,7 @@ struct WhipCarry {
     float half = 0.0f, halfHeight = 0.0f;  // World::Carryable's
     Vec3 start{}, pos{};                   // where the pull began, the target's place this frame
     float tPull = 0.0f;
+    float pullLength = 0.0f;               // the pull's duration: the state's yank duration and the extra for a far thing
     float azimuth = 0.0f, turn = 0.0f;     // the place's angle about the hero (atan2(x, z)) and its speed, rad/s
     bool started = false;                  // the pull's polar frame about the hero is taken
     float r0 = 0.0f, y0 = 0.0f, a0 = 0.0f; // where the pull began, seen from the hero: distance, height, bearing
@@ -142,11 +149,15 @@ struct WhipCarry {
                 r0 = std::hypot(start.x - o.x, start.z - o.z), y0 = start.y - o.y;
                 a0 = r0 > 1e-3f ? std::atan2(start.x - o.x, start.z - o.z) : std::atan2(aim.x, aim.z);
             }
-            tPull += in.dt;
-            const float s = in.pullTime > 1e-4f ? std::fmin(tPull / in.pullTime, 1.0f) : 1.0f;
-            const float e = s * s * (3.0f - 2.0f * s);
             float rt, yt;
             circle(in, &rt, &yt);
+            if (tPull == 0.0f) {  // the duration is fixed at the first frame, from where the thing is then
+                const float far = std::hypot(r0 - rt, y0 - yt);
+                pullLength = in.pullTime + std::fmin(std::fmax(far - kPullNear, 0.0f) / kPullSpeed, kPullExtraMax);
+            }
+            tPull += in.dt;
+            const float s = pullLength > 1e-4f ? std::fmin(tPull / pullLength, 1.0f) : 1.0f;
+            const float e = s * s * (3.0f - 2.0f * s);
             float r = r0 + (rt - r0) * e;
             const float y = y0 + (yt - y0) * e;
             if (person && r > r0) r = r0;  // the web end of the yank clip starts farther out than a near ped: it is pulled in only
