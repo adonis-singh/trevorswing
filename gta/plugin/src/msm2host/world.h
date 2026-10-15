@@ -187,6 +187,8 @@ private:
     float cover_[4] = {FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX};  // covers(): min x, min y, max x, max y (GTA space)
     std::vector<Push> pushes_;
     std::unordered_map<int, float> pedGround_;
+    std::unordered_map<int, bool> losFar_;  // the line of sight of the peds past kNearLos, kept between their tests
+    unsigned losTick_ = 0;
     struct BotPed {
         bool airborne;
         uint32_t flags;

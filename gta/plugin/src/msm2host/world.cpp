@@ -41,6 +41,8 @@ constexpr int kRayOptions = 0;
 constexpr int kVehicleFlag = 2;
 constexpr int kEntityVehicle = 2;  // GET_ENTITY_TYPE
 constexpr int kPedTypeCop = 6, kPedTypeSwat = 27, kPedTypeArmy = 29;  // GET_PED_TYPE: the police after a wanted player
+constexpr float kNearLos = 32.0f;  // GtaWorld::peds: the peds within this get their line of sight tested every frame, the farther ones every kFarLosEvery-th
+constexpr unsigned kFarLosEvery = 4;
 
 struct LosHit {
     bool any;
@@ -552,6 +554,8 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
     int arr[1024];
     const int cnt = shv::worldGetAllPeds(arr, 1024);
     std::unordered_map<int, float> ground;
+    std::unordered_map<int, bool> losFarNow;
+    ++losTick_;
     for (int i = 0; i < cnt; ++i) {
         const Ped e = arr[i];
         if (e == player) continue;
@@ -589,13 +593,24 @@ void GtaWorld::peds(Vec3 center, float radius, std::vector<WorldPed>& out) {
         ground[e] = t;
         // A clear line from the hero's chest to the ped's (the halo's line of sight test), the player and the ped
         // themselves ignored.
-        const GVec a = toGta(center + Vec3{0.0f, 1.2f, 0.0f}), b = toGta(pos + Vec3{0.0f, 1.2f, 0.0f});
-        const LosHit h = los(a, b, 1 | 16, player);
-        p.visible = !h.any || h.entity == e;
+        // [ours] Past kNearLos the test runs on every fourth frame of the ped's own phase and the answer is kept in between: the host lists peds out to 64 m for the web grab's pick
+        // (rangedtarget.h kWebPedListRadius) and a synchronous shape test a ped a frame is the cost of listing them.
+        const bool near = length(pos - center) <= kNearLos;
+        const auto cached = losFar_.find(e);
+        if (near || cached == losFar_.end() || (losTick_ + unsigned(e)) % kFarLosEvery == 0) {
+            const GVec a = toGta(center + Vec3{0.0f, 1.2f, 0.0f}), b = toGta(pos + Vec3{0.0f, 1.2f, 0.0f});
+            const LosHit h = los(a, b, 1 | 16, player);
+            p.visible = !h.any || h.entity == e;
+            if (!near) losFarNow[e] = p.visible;
+        } else {
+            p.visible = cached->second;
+            losFarNow[e] = p.visible;
+        }
         p.aware = pedAwareOfHero(e, player);
         out.push_back(p);
     }
     pedGround_ = std::move(ground);
+    losFar_ = std::move(losFarNow);
     std::sort(out.begin(), out.end(), [&](const WorldPed& x, const WorldPed& y) {
         const Vec3 a{x.m.r[3].x, x.m.r[3].y, x.m.r[3].z}, b{y.m.r[3].x, y.m.r[3].y, y.m.r[3].z};
         return length(a - center) < length(b - center);
