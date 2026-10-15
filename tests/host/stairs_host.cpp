@@ -236,6 +236,28 @@ int main() {
         check(worst < 0.003f, "one frame without a walkable surface does not move the drawn body", worst);
     }
 
+    // The mover hovering over the treads going down at a run (live, 285,-300, a 34 degree slope: 0.25 .. 0.57 m over them): the lift must reach it, so the
+    // drawn body comes down onto the staircase (kMaxLift was 0.3 m and left it 0.2 m up on the mover's own pulses). The model's mover stands 0.55 m over
+    // the ground ahead of it; once it is down the staircase's first four treads the drawn body is within 0.16 m plus the descending raise of the tread.
+    {
+        const auto height = [](float, float z) { return stairs(std::clamp(z, 0.0f, 20.0f * kTread)); };
+        const auto ramp = [](float, float z) { return std::clamp(kRise / kTread * z, 0.0f, 20.0f * kRise) + 0.03f; };
+        Ground world;
+        world.height = height;
+        world.slope = ramp;
+        StairSmoother smoother;
+        float z = 20.0f * kTread, sum = 0.0f;
+        int n = 0;
+        for (int i = 0; i < 100; ++i) {
+            z -= 4.0f * kDt;
+            const float y = ramp(0, z) + 0.55f;
+            const float lift = smoother.frame({kDt, {0, y, z}, true}, world);
+            if (z < 20.0f * kTread - 1.2f && z > 1.0f) sum += y + lift - height(0, z), ++n;
+        }
+        const float mean = sum / std::max(n, 1);
+        check(n > 20 && mean < 0.16f + StairSmoother::kDescendRaise + 0.05f, "a mover hovering 0.55 m over the treads: the drawn body comes down onto them", mean);
+    }
+
     // Deterministic.
     {
         const auto height = [](float, float z) { return stairs(std::clamp(z, 0.0f, 60.0f * kTread)); };
