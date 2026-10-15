@@ -47,7 +47,9 @@ case "${1:-}" in
     # The plugin's data files: the list in the tree the core was built in (<tree>/gta/plugin/build/), so a
     # worktree's core gets the data it was written for.
     DATA_ENV=$(sed -E "s|^([A-Z_]+)=(.*)$|\1='$ROOT/\2'|" "${CORE%/gta/plugin/build/*}/gta/harness/plugin_data.txt" | tr '\n' ' ')
-    tmux new-session -d -s "$SESSION" -x 200 -y 50 \
+    # The tmux server runs in a scope of its own: started inside a caller's unit (session.py under systemd-run) it was that unit's,
+    # and the unit's end took the server and the game with it (2026-10-15: a kept boot gone when its unit finished).
+    systemd-run --user --scope --quiet --slice=games.slice tmux new-session -d -s "$SESSION" -x 200 -y 50 \
       "GTA_GAME='$GTA_GAME' GTA_PREFIX='$GTA_PREFIX' \
        TREVORSWING_CTL='$GTA_CTL' TREVORSWING_CORE='$CORE' $DATA_ENV \
        TREVORSWING_MSM2='$HOME/Games/MSM2' ${TREVORSWING_PLAY:+TREVORSWING_PLAY=1} \
