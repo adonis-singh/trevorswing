@@ -150,8 +150,15 @@ float StairSmoother::frame(const Frame& f, World& world) {
     grade_ += (std::clamp((f.feet.y - prevY) / std::fmax(run, 1e-4f), -1.0f, 1.0f) - grade_) * (1.0f - std::exp(-dt / kClimbFollow));
     const float raiseTo = grade_ > 0.0f ? g_stairsRaise * std::min(grade_, 1.0f) : kDescendRaise * std::min(-grade_, 1.0f);
     raise_ += std::clamp(raiseTo - raise_, -kRaiseRate * dt, kRaiseRate * dt);
-    const float goal = f.feet.y + weight * eased * (mean + raise_ - f.feet.y);
-    const float follow = std::clamp(kFollowDistance / speed, kFollowMin, kFollowMax);
+    // Going down at speed the window's mean ripples with each tread (a riser entering the window moves it 3 .. 5 cm) and the mover's own pulses are 4 .. 10 cm: the
+    // body follows over at least kDescendFollowMin s (the follow distance's time is one frame at a run), and the extra lag of that follow on the slope (its rate of
+    // fall times the extra time) is added to the goal, so the drawn height stays where the descending raise was tuned (the follow distance's own lag, 4 cm on
+    // 285,-300). Climbing the same follow was no better (offline, 285,-300 at a run).
+    const float base = std::clamp(kFollowDistance / speed, kFollowMin, kFollowMax);
+    const bool descending = grade_ < 0.0f;
+    const float follow = descending ? std::fmax(base, kDescendFollowMin) : base;
+    const float lead = descending ? grade_ * speed * (follow - base) : 0.0f;
+    const float goal = f.feet.y + weight * eased * (mean + raise_ + lead - f.feet.y);
     const float next = drawn + (goal - drawn) * (1.0f - std::exp(-dt / follow));
     lift_ = std::clamp(next - f.feet.y, -kMaxLift, kMaxLift);
     if (std::fabs(lift_) < 1e-5f) lift_ = 0.0f;

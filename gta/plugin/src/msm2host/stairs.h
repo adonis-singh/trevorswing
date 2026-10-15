@@ -46,6 +46,8 @@ public:
     // kFollowMax s): it smooths the steps the rays' crossing of a riser makes without lagging on a slope by more than 5 cm. The lift
     // decays with kDecay (s) when it does not apply.
     static constexpr float kFollowDistance = 0.06f, kFollowMin = 0.017f, kFollowMax = 0.12f, kDecay = 0.06f;
+    // Going down, the follow takes at least this long (below).
+    static constexpr float kDescendFollowMin = 0.07f;
     // Standing still the lift settles at kSettle m/s once the mover's own height moves slower than kSettled m/s.
     static constexpr float kSettle = 0.35f, kSettled = 0.05f;
     // The run graph's slope variable (degrees) is held to this on stairs (Ported::stairSlopeVar).
