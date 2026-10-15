@@ -124,9 +124,63 @@ def states(rows: list[dict]) -> str:
 
 
 def keep(trial: int) -> None:
-    for src, dst in (("combat.csv", f"trial_{trial:02d}.csv"), ("combat_world.csv", f"trial_{trial:02d}_world.csv")):
+    for src, dst in (("combat.csv", f"trial_{trial:02d}.csv"), ("combat_world.csv", f"trial_{trial:02d}_world.csv"), ("combat_webs.csv", f"trial_{trial:02d}_webs.csv"),
+                     ("combat_pedbones.csv", f"trial_{trial:02d}_pedbones.csv")):
         if (g.CTL / src).exists():
             shutil.copy(g.CTL / src, SDIR / dst)
+
+
+def ends_report(label: str, target: int, kind: str) -> None:
+    """Where the grab's web lines end (combat_webs.csv, one row per drawn line and frame) against the target's body (combat_world.csv: the ped's origin is its pelvis, about
+    1 m over the ground; a vehicle's its centre), by the hero's state (combat.csv): per line-frame the distance of the far end from the body (a ped: the vertical axis from
+    1.0 m under to 0.9 m over its origin; a vehicle: its centre, 3 m counts as on it). Prints, per state, the line-frames, the worst distance and those over 0.6 m (3 m for a
+    vehicle); 'pinned' counts lines that stood still for 10 frames while the target moved 2 cm or more a frame."""
+    pos: dict[int, tuple[float, float, float]] = {}
+    for r in read_csv("combat_world.csv"):
+        if int(r["id"]) == target:
+            pos[int(r["frame"])] = (float(r["x"]), float(r["y"]), float(r["z"]))
+    host = {int(r["frame"]): r["host"] for r in read_csv("combat.csv")}
+    lines: dict[int, list] = {}
+    for r in read_csv("combat_webs.csv"):
+        if int(r["kind"]) >= 0 and int(r["frame"]) in pos:
+            lines.setdefault(int(r["rope"]), []).append((int(r["frame"]), (float(r["far_x"]), float(r["far_y"]), float(r["far_z"]))))
+    if not lines:
+        print(f"ENDS {label}: no web line drawn while the target was in the world csv", flush=True)
+        return
+
+    def off(far, p) -> float:
+        if kind == "car":
+            return math.dist(far, p)
+        dz = max(far[2] - (p[2] + 0.9), (p[2] - 1.0) - far[2], 0.0)
+        return math.hypot(math.hypot(far[0] - p[0], far[1] - p[1]), dz)
+
+    limit = 3.0 if kind == "car" else 0.6
+    per: dict[str, list] = {}
+    pinned = 0
+    first = None
+    for rope, rows in lines.items():
+        run = 0
+        for i, (f, far) in enumerate(rows):
+            d = off(far, pos[f])
+            st = host.get(f, "?")
+            row = per.setdefault(st, [0, 0.0, 0])
+            row[0] += 1
+            row[1] = max(row[1], d)
+            if d > limit:
+                row[2] += 1
+                if first is None:
+                    first = (rope, f, st, far, pos[f], d)
+            if i and math.dist(far, rows[i - 1][1]) < 0.01 and math.dist(pos[f], pos[rows[i - 1][0]]) > 0.02:
+                run += 1
+            else:
+                run = 0
+            if run == 10:
+                pinned += 1
+    body = "; ".join(f"{st} {n} line-frames, farthest {w:.2f} m, {b} over" for st, (n, w, b) in per.items())
+    print(f"ENDS {label}: {len(lines)} lines; {body}; pinned {pinned}", flush=True)
+    if first:
+        rope, f, st, far, p, d = first
+        print(f"   first over: line {rope} frame {f} ({st}) far end {far[0]:.2f},{far[1]:.2f},{far[2]:.2f} target {p[0]:.2f},{p[1]:.2f},{p[2]:.2f} ({d:.2f} m)", flush=True)
 
 
 class Cap:
@@ -186,7 +240,7 @@ def mode_reach(a: argparse.Namespace) -> None:
             fx, fy = fwd(h - deg)  # deg to his right
             tx, ty = x + fx * dist, y + fy * dist
             tz = ground(tx, ty, z)
-            obj = spawn_ped(tx, ty, tz, (h + 180) % 360) if a.kind == "ped" else spawn_car(tx, ty, tz, (h + 90) % 360)
+            obj = spawn_ped(tx, ty, tz, h if a.facing == "away" else (h + 180) % 360) if a.kind == "ped" else spawn_car(tx, ty, tz, (h + 90) % 360)
             time.sleep(1.0)
             g.send("log combat")
             press(0.12 if a.press == "tap" else a.hold, 3.5 if a.press == "tap" else 4.5)
@@ -196,6 +250,7 @@ def mode_reach(a: argparse.Namespace) -> None:
             took = "WHIP" if "web_whip" in seq else "strike" if ("web_rush" in seq or "traversal_strike" in seq) else "line fire only" if "web_line_fire" in seq else "nothing"
             dead = native("IS_PED_DEAD_OR_DYING", "b", f"i:{obj}", "b:1") if a.kind == "ped" else "-"
             print(f"REACH {a.kind} {dist:g} m {deg:g} deg {a.press}: {took}; {seq}; target dead {dead}", flush=True)
+            ends_report(f"{a.kind} {dist:g} m {deg:g} deg {a.facing}", obj, a.kind)
             keep(trial)
             g.send(f"delete {obj}")
     g.send("pad off")
@@ -253,6 +308,7 @@ def mode_air(a: argparse.Namespace) -> None:
             print(f"   z in web_whip: first {zs[0][1]:.2f} last {zs[-1][1]:.2f} min {min(v for _, v in zs):.2f} max {max(v for _, v in zs):.2f}; z 10 rows before {float(rows[max(0, i0 - 10)]['z']):.2f}", flush=True)
         else:
             print(f"AIR {a.kind} {height:g} m dist {dist:g}: NO web_whip: {seq}", flush=True)
+        ends_report(f"{a.kind} {height:g} m up, {dist:g} m ahead", obj, a.kind)
         keep(trial)
         g.send(f"delete {obj}")
         time.sleep(2.0)
@@ -302,6 +358,7 @@ def mode_roof(a: argparse.Namespace) -> None:
     print(f"ROOF {a.kind} dist {a.dist:g}: {seq}")
     if zs:
         print(f"   z in web_whip: first {zs[0]:.2f} last {zs[-1]:.2f} min {min(zs):.2f} max {max(zs):.2f}; roof z {rz:.2f}, street z {pz:.2f}", flush=True)
+    ends_report(f"{a.kind} off a roof, {a.dist:g} m past the edge", ped, a.kind)
     keep(1)
     g.send(f"delete {ped}")
 
@@ -369,6 +426,7 @@ def main() -> None:
     r.add_argument("--deg", default="0")
     r.add_argument("--press", default="hold", choices=["hold", "tap"])
     r.add_argument("--hold", type=float, default=0.6)
+    r.add_argument("--facing", default="toward", choices=["toward", "away"], help="a ped faces Trevor or has its back turned")
     r2 = sub.add_parser("air")
     r2.add_argument("--kind", default="ped", choices=["ped", "car"])
     r2.add_argument("--height", default="10,20,40")
