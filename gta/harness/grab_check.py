@@ -266,7 +266,9 @@ def mode_reach(a: argparse.Namespace) -> None:
             fx, fy = fwd(h - deg)  # deg to his right
             tx, ty = x + fx * dist, y + fy * dist
             tz = ground(tx, ty, z)
-            obj = spawn_ped(tx, ty, tz, h if a.facing == "away" else (h + 180) % 360) if a.kind == "ped" else spawn_car(tx, ty, tz, (h + 90) % 360)
+            obj = spawn_ped(tx, ty, tz + a.lift, h if a.facing == "away" else (h + 180) % 360) if a.kind == "ped" else spawn_car(tx, ty, tz, (h + 90) % 360)
+            if a.lift:  # a ped held above the ground (above or beside a step): frozen where it is
+                g.send(f"native FREEZE_ENTITY_POSITION v i:{obj} b:1")
             time.sleep(1.0)
             cap = Cap(f"reach_{a.kind}_{dist:g}m_{a.facing}", a.sound) if a.video else None
             g.send("log combat")
@@ -458,6 +460,7 @@ def main() -> None:
     r.add_argument("--hold", type=float, default=0.6)
     r.add_argument("--video", action="store_true")
     r.add_argument("--sound", action="store_true")
+    r.add_argument("--lift", type=float, default=0.0, help="metres the ped is held above the ground (frozen there)")
     r.add_argument("--facing", default="toward", choices=["toward", "away"], help="a ped faces Trevor or has its back turned")
     r2 = sub.add_parser("air")
     r2.add_argument("--kind", default="ped", choices=["ped", "car"])
