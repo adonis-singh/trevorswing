@@ -55,6 +55,10 @@ if(NOT CMAKE_CROSSCOMPILING)
   target_link_libraries(webthrow_host PRIVATE tse_traversal)
   add_test(NAME webthrow_host COMMAND webthrow_host ${CMAKE_SOURCE_DIR}/data/gta/tuning/high_swings.tst ${CMAKE_SOURCE_DIR}/data/anim/graph $ENV{HOME}/Games/MSM2
            ${CMAKE_SOURCE_DIR}/data/gta/tuning/react_hunter.twam)
+  # The web throw's vehicle pick (vehiclepick.h): a car's and an aircraft's reach and cone, which of two wins.
+  add_executable(vehiclepick_host vehiclepick_host.cpp)
+  target_include_directories(vehiclepick_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include)
+  add_test(NAME vehiclepick_host COMMAND vehiclepick_host)
   # The ground stealth takedown (X toward an unaware ped from behind): the graph's pick, the move's start and its run on the melee manager and the bot host.
   add_executable(takedown_press_host takedown_press_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(takedown_press_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)
