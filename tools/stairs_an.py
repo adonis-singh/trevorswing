@@ -3,7 +3,7 @@
 sees them, GTA's own Trevor (control=off, "ref") against the hosted hero ("host").
 
   stairs_an.py SESSION_DIR RUN [RUN...]      RUN = <stair>_<dir>_<level>_<mode> (a file stem in SESSION_DIR)
-  stairs_an.py SESSION_DIR --table           every run of the session, one row each, ratios host / ref per stair, direction, level
+  stairs_an.py --table SESSION_DIR...       every run of the sessions, one row each
 
 Per run, over the frames on the staircase (the ped's y within the stair's span plus MARGIN m, GTA axis y: up is +y at heading 0):
   bones     head, pelvis, root, both feet, both toes: world position per frame -> vertical and forward velocity (m/frame), acceleration
@@ -58,6 +58,7 @@ class Run:
         self.host = [x["host"] for x in self.rows]
         self.clip = [x["anim_clip"] for x in self.rows]
         self.blend = [x["anim_blend"] for x in self.rows]
+        self.atime = [float(x["anim_time"]) if x["anim_time"] not in ("", "-") else float("nan") for x in self.rows]
         self.cam = [(float(x["cam_x"]), float(x["cam_y"]), float(x["cam_z"]), float(x["cam_rx"]), float(x["cam_ry"]), float(x["cam_rz"]), float(x["cam_fov"]))
                     for x in self.rows]
         self.bone = {n: [tuple(bones[f][idx[n] * 6:idx[n] * 6 + 3]) for f in self.frames] for n in BONES}
@@ -145,6 +146,46 @@ def analyse(run: Run):
     return r
 
 
+def phase_steps(run: Run):
+    """The animation clip's phase step per frame (GTA's anim_time, a cycle fraction; the shorter way round) on the selected frames, hosted runs only."""
+    out = []
+    for i in run.sel:
+        if i == 0 or run.host[i] == "gta" or run.clip[i] != run.clip[i - 1] or run.clip[i] in ("", "-"):
+            continue
+        d = (run.atime[i] - run.atime[i - 1]) % 1.0
+        if d == d:
+            out.append(min(d, 1.0 - d))
+    return out
+
+
+def speed(run: Run):
+    v = sorted(math.dist(run.pos[i][:2], run.pos[i - 1][:2]) * 60 for i in run.sel if i)
+    return v[len(v) // 2] if v else 0.0
+
+
+def table(dirs):
+    """One row per run: speed, frames on the stairs, and the p99 / max of the acceleration (frame to frame change of the per-frame step, mm and px) of the pelvis
+    height and the head's screen y, the camera's height, and the clip's phase step."""
+    print(f"{'run':26s} {'m/s':>5s} {'n':>4s} | {'pelvis z acc mm p50 p99 max':>28s} | {'pelvis z jerk p99':>17s} | {'head screen y px acc p99 max':>28s} | {'head y jerk p99':>15s} | {'cam z acc max mm':>16s} | {'phase step p99 max':>18s}")
+    for d in dirs:
+        for f in sorted(Path(d).glob("*.csv")):
+            if f.stem.count("_") != 3 or f.stem.endswith(("_bones", "_webs", "_world", "_pedbones", "_stairs")):
+                continue
+            try:
+                run = Run(Path(d), f.stem)
+                r = analyse(run)
+            except Exception as e:  # noqa: BLE001
+                print(f"{f.stem:26s} {e}")
+                continue
+            if not r:
+                print(f"{f.stem:26s} (no frames on the stairs)")
+                continue
+            ps = stat(phase_steps(run))
+            a, h, c = r["SKEL_Pelvis.z.acc"], r["screen.y.acc"], r["cam.z.acc"]
+            pj, hj = r["SKEL_Pelvis.z.jerk"], r["screen.y.jerk"]
+            print(f"{f.stem:26s} {speed(run):5.2f} {r['frames']:4d} | {a['med']*1e3:7.1f} {a['p99']*1e3:7.1f} {a['max']*1e3:7.1f}       | {pj['p99']*1e3:17.1f} | {h['p99']:14.2f} {h['max']:13.2f} | {hj['p99']:15.2f} | {c['max']*1e3:16.1f} | {ps['p99']:8.3f} {ps['max']:8.3f}")
+
+
 def events(run: Run):
     ev = []
     for i in run.sel:
@@ -158,6 +199,8 @@ def events(run: Run):
 
 
 def main():
+    if sys.argv[1] == "--table":
+        return table(sys.argv[2:])
     sdir = Path(sys.argv[1])
     for name in sys.argv[2:]:
         run = Run(sdir, name)
