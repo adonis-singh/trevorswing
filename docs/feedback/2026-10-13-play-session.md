@@ -169,3 +169,10 @@ Stairs still look extremely buggy/snappy in a way that might be hard to see in s
 
 ## Verbatim (the user, 2026-10-15)
 also really annoying that when I web zip attack some peds, they get hit and it makes the satisfying noise, but they only die like a few seconds later, they just crumple over after getting into a fighting pose. its funny but not what i want
+- P10 (web strike victims die late) [run, main facac5b8d, headless]: a tap of Triangle at a pedestrian 8 / 14 m (web_rush_to_melee, melee_synced, React_Knockdown):
+  kicked, flies, lies, dead at 1.39 / 1.60 s; at an unaware one (traversal strike, React_TraversalStrike_Ground, 141 frames): dead at the clip's end, 3.2 s;
+  at gunmen shooting at Trevor (3 runs) and at fist fighters (2 runs): kicked, knocked down within 0.5 s, lying. GTA's clip time matched the host's on every row
+  but the first. Not reproduced; sheets looked at. Asked the user which peds and what came before.
+- Found on the way: the machine was rebooted on 2026-10-15 and the merge loop (tmux `merge`) did not come back: main had not moved since c37aa1a5e; restarted
+  (`systemd-run --user --scope -q --slice=swarm.slice tmux new -d -s merge tools/merge_loop.sh`). And a kept harness game died with its boot's unit when no tmux
+  server existed before it: gta.sh now starts the tmux server in its own scope (facac5b8d).
