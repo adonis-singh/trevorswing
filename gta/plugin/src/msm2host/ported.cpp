@@ -364,6 +364,7 @@ public:
           webs_(tun_->cfg, weblinePath, ropeEntities_, rng_),
           sling_(zip_.slingshotConfig(), anim) {
         loadHeroMover(heroMoverPath, heroMover_);
+        webs_.grabbedVehicle([this] { return yankTrail_; });
         airTun_->setDodgeConfig(anim.heroDodgeConfig());
         webShooter_ = std::make_unique<HostWebShooter>(anim.webShooterConfig(), anim.webbedConfig());
         webWhipPerk_ = LoadWebWhipPerk(dynamic_cast<FinisherAnim&>(anim).installArchives());  // the hero owns the Web Whip skill on the host

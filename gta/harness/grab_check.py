@@ -123,64 +123,90 @@ def states(rows: list[dict]) -> str:
     return " ".join(f"{s}:{n}" for s, n in out)
 
 
-def keep(trial: int) -> None:
+def keep(trial: int) -> int:
+    """Copies the csvs of the trial just run to trial_NN*.csv (NN counts on from the session's last, so chained scripts do not overwrite each other); returns NN."""
+    trial = 1 + max([int(p.name[6:8]) for p in SDIR.glob("trial_[0-9][0-9].csv")] + [0])
     for src, dst in (("combat.csv", f"trial_{trial:02d}.csv"), ("combat_world.csv", f"trial_{trial:02d}_world.csv"), ("combat_webs.csv", f"trial_{trial:02d}_webs.csv"),
                      ("combat_pedbones.csv", f"trial_{trial:02d}_pedbones.csv")):
         if (g.CTL / src).exists():
             shutil.copy(g.CTL / src, SDIR / dst)
+    return trial
 
 
-def ends_report(label: str, target: int, kind: str) -> None:
-    """Where the grab's web lines end (combat_webs.csv, one row per drawn line and frame) against the target's body (combat_world.csv: the ped's origin is its pelvis, about
-    1 m over the ground; a vehicle's its centre), by the hero's state (combat.csv): per line-frame the distance of the far end from the body (a ped: the vertical axis from
-    1.0 m under to 0.9 m over its origin; a vehicle: its centre, 3 m counts as on it). Prints, per state, the line-frames, the worst distance and those over 0.6 m (3 m for a
-    vehicle); 'pinned' counts lines that stood still for 10 frames while the target moved 2 cm or more a frame."""
+def ends_report(label: str, target: int, kind: str, trial: int = 0) -> None:
+    """Where the grab's web lines end against the target's body, by the hero's state (docs/log/claude-weblineend.md). Reads the live csvs (combat*.csv), or trial N's kept copies.
+    The body: a ped's from the bone csv (the segment from a leg's length under the pelvis to the head; the world csv's origin without it), a vehicle's its centre. A line is
+    'on' the target when its far end is within 0.9 m of a ped (3 m of a vehicle); the first frames of a line, while it flies out from the hand, are not counted. Per state:
+    the line-frames after arrival, the farthest, those off the body; 'never' counts lines that did not reach it at all; 'pinned' counts lines that stood still for 10
+    frames while the target moved 2 cm or more a frame."""
+    def rows(name: str) -> list[dict]:
+        if trial:
+            return list(csv.DictReader(open(SDIR / f"trial_{trial:02d}{name}.csv")))
+        return read_csv(f"combat{name}.csv")
+
     pos: dict[int, tuple[float, float, float]] = {}
-    for r in read_csv("combat_world.csv"):
+    for r in rows("_world"):
         if int(r["id"]) == target:
             pos[int(r["frame"])] = (float(r["x"]), float(r["y"]), float(r["z"]))
-    host = {int(r["frame"]): r["host"] for r in read_csv("combat.csv")}
+    body: dict[int, tuple] = {}
+    if kind == "ped":
+        for r in rows("_pedbones"):
+            if int(r["ped"]) == target:
+                body[int(r["frame"])] = tuple(float(r[f"{b}_{c}"]) for b in ("pelvis", "head") for c in "xyz")
+    host = {int(r["frame"]): r["host"] for r in rows("")}
     lines: dict[int, list] = {}
-    for r in read_csv("combat_webs.csv"):
+    for r in rows("_webs"):
         if int(r["kind"]) >= 0 and int(r["frame"]) in pos:
             lines.setdefault(int(r["rope"]), []).append((int(r["frame"]), (float(r["far_x"]), float(r["far_y"]), float(r["far_z"]))))
     if not lines:
         print(f"ENDS {label}: no web line drawn while the target was in the world csv", flush=True)
         return
 
-    def off(far, p) -> float:
+    def off(far, f) -> float:
         if kind == "car":
-            return math.dist(far, p)
+            return math.dist(far, pos[f])
+        if f in body:
+            a, b = body[f][:3], body[f][3:]
+            d = [b[i] - a[i] for i in range(3)]
+            a = tuple(a[i] - 1.1 * d[i] for i in range(3))
+            d = [b[i] - a[i] for i in range(3)]
+            t = max(0.0, min(1.0, sum((far[i] - a[i]) * d[i] for i in range(3)) / max(sum(x * x for x in d), 1e-9)))
+            return math.dist(far, [a[i] + d[i] * t for i in range(3)])
+        p = pos[f]
         dz = max(far[2] - (p[2] + 0.9), (p[2] - 1.0) - far[2], 0.0)
         return math.hypot(math.hypot(far[0] - p[0], far[1] - p[1]), dz)
 
-    limit = 3.0 if kind == "car" else 0.6
+    limit = 3.0 if kind == "car" else 0.9
     per: dict[str, list] = {}
-    pinned = 0
+    pinned = never = 0
     first = None
-    for rope, rows in lines.items():
+    for rope, rs in lines.items():
+        arrived = False
         run = 0
-        for i, (f, far) in enumerate(rows):
-            d = off(far, pos[f])
-            st = host.get(f, "?")
-            row = per.setdefault(st, [0, 0.0, 0])
-            row[0] += 1
-            row[1] = max(row[1], d)
-            if d > limit:
-                row[2] += 1
-                if first is None:
-                    first = (rope, f, st, far, pos[f], d)
-            if i and math.dist(far, rows[i - 1][1]) < 0.01 and math.dist(pos[f], pos[rows[i - 1][0]]) > 0.02:
+        for i, (f, far) in enumerate(rs):
+            d = off(far, f)
+            arrived = arrived or d <= limit
+            if arrived:
+                st = host.get(f, "?")
+                row = per.setdefault(st, [0, 0.0, 0])
+                row[0] += 1
+                row[1] = max(row[1], d)
+                if d > limit:
+                    row[2] += 1
+                    if first is None:
+                        first = (rope, f, st, far, pos[f], d)
+            if i and math.dist(far, rs[i - 1][1]) < 0.01 and math.dist(pos[f], pos[rs[i - 1][0]]) > 0.02:
                 run += 1
             else:
                 run = 0
             if run == 10:
                 pinned += 1
-    body = "; ".join(f"{st} {n} line-frames, farthest {w:.2f} m, {b} over" for st, (n, w, b) in per.items())
-    print(f"ENDS {label}: {len(lines)} lines; {body}; pinned {pinned}", flush=True)
+        never += not arrived
+    text = "; ".join(f"{st} {n} line-frames, farthest {w:.2f} m, {b} off" for st, (n, w, b) in per.items())
+    print(f"ENDS {label}: {len(lines)} lines ({never} never reached it); {text}; pinned {pinned}", flush=True)
     if first:
         rope, f, st, far, p, d = first
-        print(f"   first over: line {rope} frame {f} ({st}) far end {far[0]:.2f},{far[1]:.2f},{far[2]:.2f} target {p[0]:.2f},{p[1]:.2f},{p[2]:.2f} ({d:.2f} m)", flush=True)
+        print(f"   first off: line {rope} frame {f} ({st}) far end {far[0]:.2f},{far[1]:.2f},{far[2]:.2f} target {p[0]:.2f},{p[1]:.2f},{p[2]:.2f} ({d:.2f} m)", flush=True)
 
 
 class Cap:
