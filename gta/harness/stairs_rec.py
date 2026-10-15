@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Stairs recorder (session script, run with session.py --attach --owner claude-stairs3 stairs_rec.py CASE...).
-CASE = STAIR:DIR:LEVEL:MODE  (STAIR legion|s285|long|flat, DIR up|down, LEVEL jog|run|sS (stick S)|tN (ref only: GTA's task speed N), MODE ref|host|old)
+CASE = STAIR:DIR:LEVEL:MODE  (STAIR legion|s285|long|flat, DIR up|down, LEVEL jog|run|sprint|zig|sS (stick S)|tN (ref only: GTA's task speed N), MODE ref|host|old)
 ref = control=off (GTA's own Trevor), host = control=fists, old = host with `stairs_phase 0` (the run clip's slope variable left to the mover). The stick is constant (ly), the camera is put behind him first.
 Per case: <name>.csv family (the plugin's `log NAME`), <name>_stairs.csv (host only); one video for the whole session."""
 import csv
@@ -85,6 +85,10 @@ def run_case(case: str) -> None:
         ped = g.send("native PLAYER_PED_ID i").strip()
         s = STAIRS[stair]
         g.send(f"native TASK_GO_STRAIGHT_TO_COORD v i:{ped} f:{s['x']} f:{y1 + (6 if d == 'up' else -6)} f:{STAIRS[stair][d][2] + 1.0 + (3.0 if stair != 'flat' else 0)} f:{level[1:]} i:-1 f:{0.0 if d == 'up' else 180.0} f:0")
+    elif level == "sprint":  # the hosted sprint: RT held with the stick (ref uses t3.0)
+        g.send("pad ly=1.0 rt=1.0")
+    elif level == "zig":  # a steady walk with the stick swung left and right, 4 s a cycle
+        g.send("pad ly=0.8")
     else:
         g.send(f"pad ly={LEVEL[level] if level in LEVEL else float(level[1:]):.4f}")
     run_start = time.time()
@@ -92,6 +96,8 @@ def run_case(case: str) -> None:
         pos = g.vec(g.parse(g.send("state"))["pos"])
         if (d == "up" and pos[1] > y1) or (d == "down" and pos[1] < y1):
             break
+        if level == "zig":
+            g.send(f"pad ly=0.8 lx={0.6 * math.sin(2 * math.pi * (time.time() - run_start) / 4.0):.3f}")
         time.sleep(0.03)
     g.send("pad off")
     if level.startswith("t"):
