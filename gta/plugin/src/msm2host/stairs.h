@@ -49,6 +49,10 @@ public:
     static constexpr float kSettle = 0.35f, kSettled = 0.05f;
     // The run graph's slope variable (degrees) is held to this on stairs (Ported::stairSlopeVar).
     static constexpr float kStairSlope = 0.0f;
+    // Climbing, the drawn body is raised by kClimbRaise m (the harness sweeps it: ctl stairs_raise): the toes are ahead of the body over higher treads, and
+    // the ramp through the treads' middles, with GTA's flat-ground clips (no leg IK), puts the lower toe a median 8 .. 14 cm into the treads (the user
+    // sees the feet go into the steps; GTA's own Trevor 7 .. 9 cm over). The weight is the filtered grade of the mover's path over kClimbGrade.
+    static constexpr float kClimbGrade = 0.3f, kClimbFollow = 0.15f;
     // The weight of the smoothed height by horizontal speed (m/s): none below kStill, all from kMoving.
     static constexpr float kStill = 0.1f, kMoving = 0.3f;
 
@@ -83,6 +87,7 @@ private:
     bool haveDir_ = false;
     float sinceStairs_ = 1e9f;
     float blend_ = 0.0f;  // 0 .. 1: how much of the stairs' smoothing is on
+    float grade_ = 0.0f;  // the mover's rise over run, filtered over kClimbFollow
 };
 
 }  // namespace msm2host
