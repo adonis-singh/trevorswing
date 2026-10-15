@@ -8,6 +8,8 @@
 // frames between 0.15 m above its start and 0.15 m under its end, no step above 1.9 times the mean slope per frame plus 4 mm, and never against the travel
 // (the tread boxes alone: 18, 7 and 6 standing frames on up3 walk, up7 walk and up3 stroll);
 // with the stair slope out of reach of the mover (a mutant of the wiring) the mover follows every tread and these fail.
+// And the run clip's cycle: on the stairs the graph's slope variable must not collapse the layer instance's duration (2.1 s flat, 0.034 s at 30 degrees
+// and over: its phase then ran 0.745 of a cycle a frame and the legs strobed): its phase step is under 0.05 a frame while the instance stands.
 //   stairs_climb_host <the groundexit fixture's tuning/high_swings.tst> <data/anim/graph>
 #include <algorithm>
 #include <cmath>
@@ -157,7 +159,8 @@ void climb(const char* name, const char* tuning, const char* graph, StairWorld& 
     Seed seed{at(x, startY + 0.3f + kPedOrigin, startZ), {0, 0, 0}, fwd, camera, 0.0f, 0.0f};
     traversal->enter(seed, world);
     Observed observed{seed.pos, seed.vel};
-    std::vector<float> y, z;
+    std::vector<float> y, z, phase, duration;
+    std::vector<uint32_t> handle;
     std::string state;
     for (int f = 0; f < frames; ++f) {
         Pad p;
@@ -166,6 +169,10 @@ void climb(const char* name, const char* tuning, const char* graph, StairWorld& 
         observed = {out.pos, out.vel};
         y.push_back(out.pos.y - kOrigin.y - kPedOrigin);
         z.push_back(out.pos.z - kOrigin.z);
+        const auto* layer = anim.hero().Current(0);
+        phase.push_back(layer ? layer->phase : 0.0f);
+        duration.push_back(layer ? layer->duration : 0.0f);
+        handle.push_back(layer ? layer->handle : 0u);
         state = out.state;
     }
     // The frames on the stairs: feet between yLo and yHi, moving.
@@ -196,6 +203,17 @@ void climb(const char* name, const char* tuning, const char* graph, StairWorld& 
     check(still <= 1, name, "at most one standing frame (the treads give 6 .. 18)", still);
     check(worst <= 1.9f * mean + 0.004f, name, "no step above 1.9 x the mean slope", worst);
     check(against > -0.004f, name, "never against the travel", against);
+    float stepMax = 0.0f, durMin = 1e9f;
+    for (int f = first; f <= last; ++f) {
+        durMin = std::fmin(durMin, duration[f]);
+        if (handle[f] != handle[f - 1] || handle[f] == 0) continue;
+        float d = phase[f] - phase[f - 1];
+        d -= std::floor(d);
+        stepMax = std::fmax(stepMax, std::fmin(d, 1.0f - d));  // a step either way round the cycle
+    }
+    std::printf("  run clip: phase step max %.4f, instance duration min %.3f\n", stepMax, durMin);
+    check(stepMax < 0.05f, name, "the run clip's phase step per frame (the slope variable collapses its duration)", stepMax);
+    check(durMin > 0.5f, name, "the run instance's duration stays over half a second", durMin);
 }
 
 }  // namespace

@@ -1077,6 +1077,7 @@ public:
         setActorPos(pos_);
         // [ours] stairs.h: the body and the camera see the hero at the smoothed height on stairs; the mover keeps its own.
         stairs_.frame({dt, pos_, move_ == Move::Ground && moverFull().mode == 0 && moverFull().ground.found != 0}, *world_);
+        stairSlopeVar();
         shown_ = xf_;
         shown_.r[3].y += stairs_.lift();
         cameraFrame(dt, shown_);
@@ -1943,6 +1944,17 @@ private:
         }
         bodyOverrideLast_ = heroLifts_.bodyOverride != 0;
     }
+
+    // [ours] stairs.h kStairSlope: on a staircase the run graph's slope variable (0xe656b7c, the mover's move slope in degrees: GTA's stair slope is
+    // 34 degrees, 42 in the variable at the stair's foot) is held to +-kStairSlope. The graph's instance duration falls with it, 2.1 s flat to
+    // 0.034 s from 30 degrees on (the instance's phase then runs 0.745 of a cycle a frame at its clock's cap of 1.5), and the hero's legs strobe
+    // at 60 Hz. MSM2's own maps never have a run-able slope that steep. The baked clips carry no slope pose (the bake's grids are X and Lean).
+    void stairSlopeVar() {
+        if (!stairs_.onStairs() || move_ != Move::Ground) return;
+        msm2::animgraph::Graph& g = anim_.heroGraph();
+        g.SetVar(kSlopeVar, std::clamp(g.Var(kSlopeVar), -StairSmoother::kStairSlope, StairSmoother::kStairSlope));
+    }
+    static constexpr uint32_t kSlopeVar = 0xe656b7c;  // run.cpp / run_proc.cpp: the move's slope in degrees
 
     void moverFrame() {
         bodySizeFrame();
