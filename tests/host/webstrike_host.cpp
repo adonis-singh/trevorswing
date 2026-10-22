@@ -15,6 +15,8 @@
 //  - no target (the ped behind the hero, and no ped at all), Y tapped and held: TM +0x260 is called with flags 1 (0x110c8a0 returns before a request when the pick
 //    has no target and flags bit 0 is set), so no line fire starts and nothing is drawn.
 //  - the target gone during the line fire (the ped leaves the world's list while Y is held): the line fire ends through its window, no exception.
+#include <fstream>
+
 #include "ped_world.h"
 #include "rangedtarget.h"
 
@@ -273,6 +275,73 @@ int main(int argc, char** argv) {
             std::printf("      height through web_whip: %.3f .. %.3f\n", lo, hi);
             Check(hi - lo < 0.02f, name + ": the hero's height holds through the swing (" + std::to_string(hi - lo) + " m of change)");
             Check(r.frames("jump_land_idle") > 0 && idleAtEnd(r), name + ": he lands after the fall and ends in the ground idle");
+        }
+    }
+    {  // 1h. [ours] The web throw made in the air plays MSM2's air throw (webwhip.cpp kAir*, the user, 2026-10-22: "he also looks like he's standing midair"): the pull WebSling_ThrowDown_Intro
+       //     (0x367f6001) then the throw WebSling_ThrowDown (0xee1c4784), no spin between; on the ground the state plays the spin's classes (0x39908058, 0x74e2cb33, 0x5f20b9f2) as before.
+       //     Without the classes in the bake (anim/bake_classes.py, <graph dir>/peter_clips.tsv) the air throw keeps the ground's, and the check says so.
+        constexpr uint32_t kAirYank = 0x367f6001, kAirThrow = 0xee1c4784, kSpinYank = 0x39908058, kSpin = 0x74e2cb33, kSpinThrow = 0x5f20b9f2;
+        const auto baked = [&](const char* hex) {
+            std::ifstream f(std::string(argv[2]) + "/peter_clips.tsv");
+            for (std::string line; std::getline(f, line);)
+                if (line.rfind(hex, 0) == 0) return true;
+            return false;
+        };
+        const bool bakedAir = baked("367f6001") && baked("ee1c4784");
+        for (const bool air : {false, true}) {
+            PedWorld w;
+            w.ped[7].m = PedAt(0, air ? 20.0f : 6.0f);
+            Script sc = held;
+            sc.yFrames = air ? 30 : 96, sc.frames = air ? 1400 : 600;
+            if (air) sc.startHeight = 45.0f, sc.yFrom = 79;
+            static const msm2::WebLook look = msm2::LoadWebLook(msm2::assets::Archives(argv[3]));
+            sc.look = &look;  // the log of the ped's place against the hero's, every frame
+            const Result r = Run(argv, w, sc);
+            const std::string name = std::string("Y held, ") + (air ? "in free fall at 20 m" : "on the ground") + ", ped ahead";
+            show(name.c_str(), r);
+            // The classes in the layer-0 instances of the web_whip frames, and the first frame each one was on top.
+            size_t first = 0, frame = 0, last = 0;
+            for (const auto& [n, f] : r.states) {
+                if (n == "web_whip") first = frame, last = frame + size_t(f);
+                frame += size_t(f);
+            }
+            int yank = 0, spin = 0, spinThrow = 0, airYank = 0, airThrow = 0;
+            int firstAirThrow = -1;
+            for (size_t i = first; i < last && i < r.animFrames.size(); ++i) {
+                const auto& a = r.animFrames[i];
+                float wgt = 0.0f;
+                yank += a.has(kSpinYank, &wgt) && wgt > 0.5f, spin += a.has(kSpin, &wgt) && wgt > 0.5f, spinThrow += a.has(kSpinThrow, &wgt) && wgt > 0.5f;
+                airYank += a.has(kAirYank, &wgt) && wgt > 0.5f, airThrow += a.has(kAirThrow, &wgt) && wgt > 0.5f;
+                if (firstAirThrow < 0 && a.has(kAirThrow, &wgt) && wgt > 0.5f) firstAirThrow = int(i - first);
+            }
+            // The ped goes round him: its bearing about the hero through web_whip, unwrapped (turns), and the height it is held at against his.
+            float turns = 0.0f, prev = 0.0f, rMin = 1e9f, rMax = 0.0f, dyMax = 0.0f;
+            bool have = false;
+            for (const Result::RopeFrame& rf : r.ropeLog) {
+                if (rf.state != "web_whip") continue;
+                const float a = std::atan2(rf.ped.x - rf.hero.x, rf.ped.z - rf.hero.z);
+                if (have) {
+                    float d = a - prev;
+                    d -= 6.2831853f * std::floor((d + 3.14159265f) / 6.2831853f);
+                    turns += d / 6.2831853f;
+                }
+                prev = a, have = true;
+                const float rad = std::hypot(rf.ped.x - rf.hero.x, rf.ped.z - rf.hero.z);
+                rMin = std::fmin(rMin, rad), rMax = std::fmax(rMax, rad), dyMax = std::fmax(dyMax, std::fabs(rf.ped.y - rf.hero.y));
+            }
+            std::printf("      the ped goes round him %.2f turns through web_whip (distance %.1f .. %.1f m, at most %.1f m off his height)\n", turns, rMin, rMax, dyMax);
+            std::printf("      web_whip %zu frames: ground classes yank %d, spin %d, throw %d; air classes pull %d, throw %d (from +%d)\n", last - first, yank, spin, spinThrow, airYank, airThrow, firstAirThrow);
+            Check(!r.threw && last > first, name + ": the web throw runs");
+            if (!air) {
+                Check(yank > 0 && spin > 0 && spinThrow > 0 && airYank == 0 && airThrow == 0, name + ": the ground's yank, spin and throw classes, none of the air's");
+            } else if (bakedAir) {
+                Check(airYank > 0 && airThrow > 0 && yank == 0 && spin == 0 && spinThrow == 0, name + ": the air's pull and throw classes, none of the ground's, no spin phase");
+                Check(r.frames("web_whip") > 40 && r.frames("web_whip") < 200, name + ": the move is the pull and the throw clip: " + std::to_string(r.frames("web_whip")) + " frames");
+                Check(std::fabs(turns) > 1.0f, name + ": the ped goes round him at least once before it is thrown (" + std::to_string(turns) + " turns)");
+            } else {
+                std::printf("      SKIP the air classes: %s has no WebSling_ThrowDown / _Intro (bake them: anim/bake_classes.py)\n", argv[2]);
+                Check(yank > 0 && airYank == 0 && airThrow == 0, name + ": without the bake the ground's classes stay");
+            }
         }
     }
     {  // 1e. The ped dies after the pick, while the lines are out (a bystander shoots him): a hold must not swing or kick a dead ped (World::carryable declines it, which left the kick

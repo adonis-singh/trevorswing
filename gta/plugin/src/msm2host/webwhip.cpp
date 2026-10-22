@@ -65,6 +65,14 @@ constexpr uint32_t kMeleeButton = 0x2221b6d3;  // kMelee: the perk's fast throw 
 constexpr uint32_t kSizeLarge = 2;          // MeleeInteractablePrius Size kLarge (enum 0x32b52f24), the MeleeInteractable's +0x80
 constexpr float kPi = 3.14159265f;
 constexpr float kPedHold = 0.95f;  // where the web takes a standing ped: its pelvis over its feet (the hunter's clips' standing pelvis height)
+// [ours] The web throw made in the air plays MSM2's own air throw of a grabbed thing (the user, 2026-10-22, on the grab from a roof: "he also looks like he's standing midair. see if
+// theres a more appropriate msm animation to use here thats more like throwing someone midair? ik he can do this with fire hydrants and boxes"): HeroStateWebYankAndThrowDown, which MSM2
+// requests for a throwable in the air (HTM +0x270 0x110dd50) and whose processor sets (0x129c6e0, read) the yank class WebYank_Intro_2H, the pull WebSling_ThrowDown_Intro
+// (aggro_airattack_sling_toss_intro) and the throw WebSling_ThrowDown (aggro_airattack_sling_toss, release at 0.83 s); its line fire is WebSling_ThrowDown_Fire. That state is not ported: our
+// HeroStateWebYankAndThrow (the ground's, ported) takes those classes instead of its WebSling_Spin_Yank / WebSling_Spin_Throw and goes from the pull straight to the throw (the data's bit
+// the whip's request sets, +0x7d bit 2), the thing circling him through the throw clip's 0.83 s before its release.
+constexpr uint32_t kAirLine = 0xf48fd357, kAirYank = 0x367f6001, kAirThrow = 0xee1c4784;  // WebSling_ThrowDown_Fire / _Intro / WebSling_ThrowDown
+constexpr uint32_t kGroundLine = 0xc4e9885e, kGroundYank = 0x39908058, kGroundThrow = 0x5f20b9f2;  // WebSling / WebSling_Spin_Yank / WebSling_Spin_Throw
 constexpr int kJerkShake = 3, kCatchShake = 2;  // [ours] camerashake_meleeimpact heavy at the jerk of a vehicle's yank, medium at its catch on the circle
 // AllowHeroTransitionEvent and its AllowedTransitions field; the range events 0x14563e0 reads (AllowEarly, Lock, Unlock, AllowCombo transitions): as melee.cpp's window.
 constexpr uint32_t kAllowTransition = 0xad5d536a, kAllowedTransitions = 0x6b90827d;
@@ -98,6 +106,7 @@ struct HostWebWhip::Impl {
     // What the state's target is: the armed ped's weapon (the whip), an unarmed ped or a vehicle (the web throw).
     enum class Target { Weapon, Person, Object } what = Target::Weapon;
     bool gone = false;  // the vehicle left the world: the state finds no target and ends itself
+    bool air = false, airLine = false;  // [ours] the throw was requested in the air: the air classes (kAir*), and the air's line fire (the bake has it)
     WhipCarry carry;
     uint32_t carryClass = 0;  // the hero's clip class the carried ped was told last (the react node's MatchSourceAnim)
     WhipWeapon weapon;
@@ -254,6 +263,11 @@ struct HostWebWhip::Impl {
         return c ? c->rate : 1.0f;
     }
     uint32_t request(uint32_t cls, float blend) {
+        if (air && what != Target::Weapon) {  // [ours] the air throw's classes (kAir*) in place of the ground's, whichever way the state asks for them
+            if (cls == kGroundYank) cls = kAirYank;
+            else if (cls == kGroundThrow) cls = kAirThrow;
+            else if (cls == kGroundLine && what == Target::Object && airLine) cls = kAirLine;
+        }
         const uint32_t h = g().Request(cls, blend);
         if (h == msm2::animgraph::kMissingClassHandle) throw std::runtime_error("Web Whip: the hero graph has no class " + std::to_string(cls));
         lastRequested = h;
@@ -1068,6 +1082,8 @@ bool HostWebWhip::requestObject(const WebWhipFrame& fr, int entity) {
     // A ped: the Generic Local's request of the kind 0x1460560 answers (0x12b2490: kind 0x1d, flags 2, the line attached by the line fire). A vehicle: HTM +0x270
     // 0x110dd50's request for a MeleeInteractable on the ground (read, not ported): the same data constructor 0x1299ea0 with the location on the entity, not attached
     // (the state fires the line), the constructor's kind word (8), +0x84 0 and +0x88 the hold (0x11377e0: YankHoldDuration_LargeThrowables for Size kLarge).
+    m.air = fr.air && fr.anim && fr.anim->hasBakedClass(kAirYank) && fr.anim->hasBakedClass(kAirThrow);
+    m.airLine = m.air && fr.anim->hasBakedClass(kAirLine);  // [ours] without the bake the ground's classes stay
     const st::WebYankArgs args{0x1d, person ? 2u : 0u, true, 0};
     std::memset(m.data, 0, sizeof m.data);
     if (!st::TransitionWebYank(tm, m.hero.rec, m.target.rec, args, g, env)) {
@@ -1075,11 +1091,12 @@ bool HostWebWhip::requestObject(const WebWhipFrame& fr, int entity) {
         m.what = Impl::Target::Weapon;
         return false;
     }
+    if (m.air) m.data[0x7d] |= 4;  // [ours] the whip's flag (data +0x7d bit 2: the pull goes straight to the throw, no spin phase), which the request sets for a kind 0x13 only
     if (!person) {
         put<uint32_t>(m.data, 0x80, 8);
         put<float>(m.data, 0x88, fr.perk ? fr.perk->holdLarge : 0.0f);
     }
-    m.carry.line(person, c.half, c.halfHeight, m.pedPos, c.aircraft);
+    m.carry.line(person, c.half, c.halfHeight, m.pedPos, c.aircraft, m.air ? 2.0f * 3.14159265f : 0.0f);
     m.relWeight = 0.0f;
     m.requested = true;
     return true;
@@ -1141,6 +1158,7 @@ void HostWebWhip::enter(const WebWhipFrame& fr) {
     st::AtlInit(m.l, re);
     st::AtlOnEnter(m.l, m.data, m.gRun, re);
     st::AtOnEnter(m.p, m.data, m.gProc, pe);
+    if (m.air && m.what != Impl::Target::Weapon) put<float>(m.p.b, 0x37c, 1.0f);  // [ours] the air throw's clips at their own speed: the whip's flag brought the perk's rate scale
 }
 
 bool HostWebWhip::check(const WebWhipFrame& fr) {

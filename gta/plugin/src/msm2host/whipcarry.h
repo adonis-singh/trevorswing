@@ -66,6 +66,7 @@ struct WhipCarry {
     float r0 = 0.0f, y0 = 0.0f, a0 = 0.0f; // where the pull began, seen from the hero: distance, height, bearing
     float radius = 0.0f, height = 0.0f;    // the circle
     float omega = 0.0f;                    // |rad/s| of the last frame's advance
+    float minTurn = 0.0f;                  // the least it goes round him in the throw phase (rad): the air throw has no spin phase before it (webwhip.cpp kAir*)
     bool aircraft = false;                 // a helicopter or plane: its reaction is a lean and a tail swing, a car's a lean and a tumble
     float sweep = 0.0f;                    // the vehicle's pull: the bearing it sweeps through on the way in (rad, in the circle's sense)
     float tLine = 0.0f;                    // the time the line has strained (stage Line)
@@ -93,8 +94,9 @@ struct WhipCarry {
     };
 
     // The web is on the target (the state's request).
-    void line(bool isPerson, float halfSize, float halfH, const Vec3& at, bool isAircraft = false) {
+    void line(bool isPerson, float halfSize, float halfH, const Vec3& at, bool isAircraft = false, float turnAtLeast = 0.0f) {
         *this = {};
+        minTurn = turnAtLeast;
         stage = Stage::Line;
         person = isPerson, half = halfSize, halfHeight = halfH, aircraft = isAircraft;
         start = pos = at;
@@ -247,6 +249,7 @@ struct WhipCarry {
                     const float tr = in.releaseIn > in.dt ? in.releaseIn : in.dt;
                     const float d0 = wrap2Pi(kSense * (goal - azimuth));
                     remaining = d0 + kTwoPi * std::fmax(0.0f, std::round((w * tr - d0) / kTwoPi));
+                    if (remaining < minTurn) remaining += kTwoPi * std::ceil((minTurn - remaining) / kTwoPi);
                 } else {
                     remaining = std::fmax(0.0f, remaining + kSense * wrapPi(goal - goalPrev));
                 }
