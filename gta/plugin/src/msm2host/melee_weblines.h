@@ -106,6 +106,8 @@ public:
     // Its removal (vf3 0x1031fd0): every line of the rings is stopped.
     void end(const MeleeWebFrame& f);
     bool live() const;
+    // A line of the component (held, or dying after its stop) ends on a joint of the hero himself (WebLineLocationWebEndJoints): the clip authors both of its ends.
+    bool onHeroJoints() const;
     // The events of the clips the hero plays (replaces the last list; the clock restarts).
     void setEvents(std::vector<MeleeWebEvent> events);
     // The frame's clip clock: the events whose time it has passed fire (once; a clock that went back, or a clip that is not playing, rearms them).

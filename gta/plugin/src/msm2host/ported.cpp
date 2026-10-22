@@ -1142,6 +1142,7 @@ public:
         }
         webs_.hero(pos_, carry_ + disp_, macro());
         o.webs = &webs_;
+        o.webNearOnPose = meleeWeb_.onHeroJoints();
         o.shots = &webShooter_->flying();
         o.blankets = &blankets_->sheets();
         o.cineWebs = &cineWebs_->place(xf_, [this](int participant, CineWebGuest* g) { return synced_.propAlign(participant, &g->target, &g->guest, &g->fromGuest); });

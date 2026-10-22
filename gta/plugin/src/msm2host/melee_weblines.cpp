@@ -155,6 +155,7 @@ struct HostMeleeWebLines::Impl final : wl::LineEngine {
     uint32_t skipped = 0;
     bool single = false;  // the manager's +0x54 for the lines made next
     float deaf = 0.0f;    // the events before this clip time are not heard (HostMeleeWebLines::deafBefore)
+    uint32_t heroH = 0;   // the hero's handle of the last frame (onHeroJoints outside a frame)
 
     uint32_t hero() { return f->fight->heroHandle(); }
     void purge() {
@@ -331,6 +332,13 @@ void HostMeleeWebLines::deafBefore(float seconds) { m_->deaf = seconds; }
 
 bool HostMeleeWebLines::live() const { return m_->live; }
 
+bool HostMeleeWebLines::onHeroJoints() const {
+    Impl& m = *m_;
+    for (const auto& l : m.lines)
+        if (!(l->flags & 2) && wl::LocationType(l->location, l->side) == 3 && l->location.entity == m.heroH) return true;
+    return false;
+}
+
 void HostMeleeWebLines::setEvents(std::vector<MeleeWebEvent> events) {
     m_->events = std::move(events);
     m_->fired.assign(m_->events.size(), false);
@@ -347,6 +355,7 @@ void HostMeleeWebLines::frame(const MeleeWebFrame& f, bool playing, float clipTi
     if (clipTime < m.last) m.fired.assign(m.events.size(), false);  // the clip restarted
     m.last = clipTime;
     m.f = &f;
+    m.heroH = f.fight->heroHandle();
     for (size_t i = 0; i < m.events.size(); ++i) {
         if (m.fired[i] || clipTime < m.events[i].time) continue;
         m.fired[i] = true;
