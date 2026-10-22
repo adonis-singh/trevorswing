@@ -33,3 +33,25 @@ the window: Kill_v13's 0.100 s event heard by nobody (two takes); the first acqu
 MSM2 does it is not read: the component is made at the move's start (ts_comp hook, finb-3 frame 5205: the same frame as wam_start) and registers its handlers in its init (0x1031e60), so
 it is not the registration; the candidates are the clip instance's blend-in or the event queue (the handler's first test 0x3258280 is "the event's instance is alive and not blending out").
 The window is between 0.100 s and 0.118 s; 0.11 s is the middle. The yank states' manager is not deaf (its events at time 0 are the state's).
+
+## Task 2: the air throw (the user: "the web doesn't go with the animation, it just goes through trevor")
+
+What the user's frame and session show [run: data/gta/sessions/agroof-20261022-175435, trial_01*.csv, combat_bones.csv, scratch roofnear.py / roofcross.py / roofyaw.py]:
+- The near end of the drawn line IS on the hand: one rope, kind 5, slot 1 (right), 0.03 m from SKEL_R_Hand's bone through web_line_fire (frames 11375 .. 11400) and web_whip (11401 .. 11494); the cause
+  is not the hand or the locator. The host faces him toward the ped (heading within 2 degrees of the ped's bearing through the pull and the throw).
+- The ped's place is the cause: the carry (whipcarry.h) put it on a level ring about him (radius and height of the clip's web end at the pull's end) and turned it round him one turn
+  (minTurn) while the throw clip turns HIM over (the clip is a somersault: the retargeted pose arches and curls). The line from his right hand to a ped on a level ring crossed his body: from the
+  right hand to the ped's pelvis, its closest approach to his torso axis (pelvis - chest - head, past the first 0.25 m of the line) was under 0.2 m on 15 of 105 line frames
+  (11444 .. 11476, the ped 2 .. 9 m from him), as close as 0.01 m. That is the user's frame (the hand low under him, the line up across his body to the man).
+What MSM2 does [read: the install's air throw clips through the ported pose; run]: the clips author the web end of each hand (igLoc_RT_webEnd / igLoc_LF_webEnd): aggro_airattack_sling_toss_spiderman's
+(1.433 s) RT end goes from (0.41, 0.29, 0.96) at 0 s behind him (z -2.0 at 0.25 s) and over his head (y 2.9 at 0.6 s) to (-0.25, 1.66, 0.92) at 0.8 s, the left end mirrored 1.3 m across; the line from each hand to its end is
+0.8 .. 1.6 m all through the clip and never within 0.29 m of his torso (closest 0.29 m at 0.80 s, typically 0.5 m; checked over the 51 frames of the throw's first 0.84 s, scratch posecross.py on a trace
+of the ported pose). MSM2's own rule for the ground whip is that the carried bot's pelvis is the pose's RT_webEnd (web-yank.md round twelve: within 2 cm in the takes), which the host does not follow on
+the ground (whipcarry.h: the spin clip's end wanders, the user's notes of 2026-10-13); the air throw's end is a smooth loop.
+Fix [ours, on MSM2's pose]: `WhipCarry::followEnd` (set for a person in the air throw): the pull ends on the LIVE web end (the ped is eased from where it was to the end's place of that frame, so there
+is no step) and the carry holds the ped's pelvis on igLoc_RT_webEnd (pose times the actor) to the release, where it is thrown as before (webwhip.cpp carryStep). The pull takes at most 0.40 s (the state's
+yank duration is 0.86 s from 25 m; the intro clip is 7 frames and the loop starts at +25 frames); the hero does not turn to the ped while he is on the end (webwhip.cpp faceTarget; the end is behind him
+and over him).
+Offline [run: ctest webstrike_host 1h, free fall at 20 m]: the ped is on the web end within 0.35 m (the pose is one step behind the carry's) 47 of the 90 web_whip frames, the longest run 47, the largest step
+of the ped on it 0.50 m a frame; the hand's line against his torso: 47 frames judged, the closest 0.23 m. Mutants: followEnd off: 1 FAIL (on the end 0 frames); the pull cap off: 1 FAIL (24 frames on the end).
+Files: whipcarry.h, webwhip.cpp, tests/host/{ped_world.h,webstrike_host.cpp}.
