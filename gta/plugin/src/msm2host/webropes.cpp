@@ -452,6 +452,8 @@ void WebRopes::ropeAttach(int32_t hand, float autoRelease, uint64_t config) {
 }
 void WebRopes::ropeRelease(int32_t hand) { wl::RopeReleaseEvent(m_->m, hand, *m_); }
 
+const WebRopes::Hand& WebRopes::lastHand(int i) const { return m_->hands[i & 1]; }
+
 void WebRopes::update(const Hand (&hands)[2], float dt) {
     m_->hands[0] = hands[0];
     m_->hands[1] = hands[1];

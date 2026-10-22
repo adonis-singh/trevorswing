@@ -154,6 +154,7 @@ struct HostMeleeWebLines::Impl final : wl::LineEngine {
     float last = 0.0f;
     uint32_t skipped = 0;
     bool single = false;  // the manager's +0x54 for the lines made next
+    float deaf = 0.0f;    // the events before this clip time are not heard (HostMeleeWebLines::deafBefore)
 
     uint32_t hero() { return f->fight->heroHandle(); }
     void purge() {
@@ -326,6 +327,8 @@ void HostMeleeWebLines::end(const MeleeWebFrame& f) {
 
 void HostMeleeWebLines::onePerHand(bool single) { m_->single = single; }
 
+void HostMeleeWebLines::deafBefore(float seconds) { m_->deaf = seconds; }
+
 bool HostMeleeWebLines::live() const { return m_->live; }
 
 void HostMeleeWebLines::setEvents(std::vector<MeleeWebEvent> events) {
@@ -347,6 +350,7 @@ void HostMeleeWebLines::frame(const MeleeWebFrame& f, bool playing, float clipTi
     for (size_t i = 0; i < m.events.size(); ++i) {
         if (m.fired[i] || clipTime < m.events[i].time) continue;
         m.fired[i] = true;
+        if (m.events[i].time < m.deaf) continue;
         m.deliver(m.events[i]);
     }
     m.f = nullptr;

@@ -7,8 +7,7 @@
 // The cine webs of Kill_v23 and the other finishers that spawn `prop_web_1.actor` are not web lines: cineweb.h hosts them.
 // STAND-INS, each named with what would settle it:
 //  - THE JOINTS. A ped's joint is GTA's bone the World names for the MSM2 locator (World::pedBone); an unnamed locator gives the ped's bounds centre.
-//  - Not hosted (the event is skipped and counted): a location on the hero's own joints (ParticipantType kHost, WebLineLocationWebEndJoints: the hero's pose),
-//    a RopeConfig other than the kind's, the TargetData attach points, the HeroWebFireEvent's sound and effects (the kick's line sends none either).
+//  - Not hosted (the event is skipped and counted): a RopeConfig other than the kind's, the TargetData attach points, the HeroWebFireEvent's sound and effects (the kick's line sends none either).
 //  - The guests: MSM2 asks the SyncedAnimManagerGame for ParticipantType 1 / 2; the host takes the melee manager's first and second target (the same peds in
 //    every finisher read).
 // MSM2 space; call inside GameMxcsr.
@@ -46,7 +45,7 @@ struct WebLinePayload {
     Vec3 offset{};             // OverrideLocation.Obj.Offset
 };
 // The event the manager's handlers read (msm2/web_line_events.h) with the classes' defaults (ParticipantType kGuest1); false for a payload the hosts do not run: an iron
-// arm's hand, a location on the hero's own joints (WebLineLocationWebEndJoints, ParticipantType kHost). Throws on an enumerator the enums do not have.
+// arm's hand, a location on the hero himself as a participant (ParticipantType kHost). Throws on an enumerator the enums do not have.
 bool WebLineEventOf(const WebLinePayload& p, bool start, msm2::webline::WebLineEvent* out);
 // A ped's joint for LineEngine::LocatorMatrix and the ropes' joint lookup: the bone's world position as a translation in the ped's frame (LocationPoint multiplies it
 // by the ped's matrix; only its position is read).
@@ -95,6 +94,13 @@ public:
     // the clips' start events (WebSling, the prepare clip, the heavy yank: five of them) stopped the older line of the hand to let it die for two seconds beside the
     // new one. Set before start().
     void onePerHand(bool single);
+    // OURS, measured (the user, 2026-10-22, "webs are placed at the wrong time ... in 13"): the manager does not hear the clip's events of its first `seconds`. MSM2's WebLineEventManager,
+    // made at the move's start, spawned no rope for Kill_v13's StartWebLineEvent at 0.100 s (kLeftHand, WebLineLocationWebEndJoints) in two takes (dev/airwebs-8, -16: the move's other two
+    // lines came at 1.762 and 1.800 s, on time, and ropes of other moves' events at 0.118 .. 0.13 s came at the 8th frame), and the handler 0x1032d90 was not even called (the hook of its
+    // first test 0x3258280 saw only the later events). Why is not read (a delay of the component's subscription, or the clip instance's blend-in; docs/log/claude-airwebs.md); the
+    // window is between 0.100 and 0.118 s. Set before the events are given; 0 hears everything (the yank states' managers).
+    void deafBefore(float seconds);
+    static constexpr float kDeaf = 0.11f;  // the finishers' manager's window (ported.cpp)
     // The melee manager's WebLineEvents(targets, count) (0x1031e60): the component exists until end().
     void start(const MeleeWebFrame& f, const uint32_t (&targets)[2], int32_t count);
     // Its removal (vf3 0x1031fd0): every line of the rings is stopped.

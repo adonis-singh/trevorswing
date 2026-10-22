@@ -128,11 +128,12 @@ struct Run {
 };
 
 // The clip's whole length through the component: start() before the first frame unless live is false.
-Run Play(const msm2::assets::Archives& archives, const std::string& clip, FakeFight& fight, FakeRopes& ropes, bool live, bool endAt = false, int endFrame = 0) {
+Run Play(const msm2::assets::Archives& archives, const std::string& clip, FakeFight& fight, FakeRopes& ropes, bool live, bool endAt = false, int endFrame = 0, float deaf = 0.0f) {
     const std::vector<uint8_t> asset = archives.Extract(kDir + clip + ".animclip");
     const msm2::assets::Dat1 dat(asset);
     const float duration = msm2::assets::ClipDuration(dat);
     HostMeleeWebLines w;
+    w.deafBefore(deaf);
     MeleeWebFrame f{0, Mat4{{{1, 0, 0, 0}, {0, 1, 0, 0}, {0, 0, 1, 0}, {0, 0, 0, 1}}}, &fight, &ropes};
     if (live) w.start(f, {kPed, 0}, 1);
     w.setEvents(MeleeWebEventsOf(asset));
@@ -259,6 +260,21 @@ void RunChecks(const msm2::assets::Archives& archives) {
         }
         Check(ends && ropes.ropes.begin()->second.slot == 0 && std::next(ropes.ropes.begin())->second.slot == 1,
               "Kill_v13: rope 1 left (slot 0) and 3 left end on the hero's LF_webEnd joint (FarJoint on the hero), rope 2 right (slot 1) on RT_webEnd (kind 5)");
+    }
+    {
+        // [ours, measured] The finishers' manager is deaf to the clip's first 0.11 s (HostMeleeWebLines::deafBefore): MSM2 spawned no rope for Kill_v13's 0.100 s event in two takes (dev/airwebs-8 and
+        // -16: the other two lines on time, at 1.762 and 1.800 s) and did for the 0.118 s and later events of other moves.
+        FakeFight fight;
+        FakeRopes ropes;
+        const Run r = Play(archives, "combat/aggro_kill_launch_slam_spiderman", fight, ropes, true, false, 0, HostMeleeWebLines::kDeaf);
+        Check(r.firstHeld == FrameOf(1.762f) && r.maxHeld == 2 && ropes.ropes.size() == 2 && r.skipped == 0,
+              "Kill_v13 (deaf to the first 0.11 s): no line at 0.100 s; the first from frame " + std::to_string(r.firstHeld) + " (1.762 s), two ropes, no event skipped");
+        bool slots = ropes.ropes.size() == 2 && ropes.ropes.begin()->second.slot == 1 && std::next(ropes.ropes.begin())->second.slot == 0;
+        Check(slots, "Kill_v13 (deaf): the right hand's rope (slot 1) first, the left's (slot 0) 2 frames after, as MSM2's acquires at +106 and +108 frames");
+        FakeFight f25;
+        FakeRopes r25;
+        const Run v25 = Play(archives, "combat/aggro_kill_v25_spiderman", f25, r25, true, false, 0, HostMeleeWebLines::kDeaf);
+        Check(v25.firstHeld == FrameOf(4 / 30.0f) && r25.ropes.size() == 2, "Kill_v25 (deaf): its events at 0.133 s and 0.167 s are heard");
     }
     {
         FakeFight fight;

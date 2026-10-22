@@ -35,3 +35,11 @@ hook wl_slot ab5170
   pre  regs
 hook wl_joint ab5230
   pre  regs
+
+# Whether an anim event's clip instance is alive for its handler (0x3258280(msg): the instance handle at msg+0x3c in the instance table, not blending out):
+# the StartWebLineEvent handler 0x1032d90 returns when it is not. The message and the answer.
+hook wl_event_enabled 3258280
+  callers 1032b30-1032e70
+  pre  regs
+  pre  msg    rcx 0x140
+  post regs

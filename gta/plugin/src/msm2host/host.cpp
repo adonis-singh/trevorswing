@@ -113,7 +113,8 @@ WebRopes::Hand handLocators(Ped p, int i, const GraphSwingAnim& anim, const Mat4
     if (!pose) throw std::runtime_error("web hands: the hero graph has no pose for igLoc_*_webEnd");
     const uint32_t webEnd = msm2::assets::NameHash(i ? "igLoc_RT_webEnd" : "igLoc_LF_webEnd");
     const Mat4 m = msm2::Mul(pose->Locator(anim.nativeRig(), webEnd), actor);
-    return {at(kLocators[i][0]), at(kLocators[i][1]), at(kLocators[i][2]), {m.r[3].x, m.r[3].y, m.r[3].z}};
+    const Mat4 ps = msm2::Mul(pose->Locator(anim.nativeRig(), msm2::assets::NameHash(i ? "igLoc_RT_webStart" : "igLoc_LF_webStart")), actor);
+    return {at(kLocators[i][0]), at(kLocators[i][1]), at(kLocators[i][2]), {m.r[3].x, m.r[3].y, m.r[3].z}, {ps.r[3].x, ps.r[3].y, ps.r[3].z}};
 }
 
 }  // namespace
