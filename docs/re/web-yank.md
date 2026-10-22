@@ -577,3 +577,14 @@ line objects per location (0x12a7180: class 0xb21ea90, 0x1033900, 0x1034080; han
   and its configs (configs/camera/camera_combat_context_blender.config, camera_combatstandard_stick.config, camera_combat_animatedsettings.config), the rule that
   switches the hero camera manager between it and the follow camera (cm +0x1a8 / +0x1ac) with the hero's combat state, and a take that dumps the mover's state per
   update beside nav_cam2. docs/re/swing-camera.md counts its frames as "not hosted". It is one camera for every fight, not a piece of the yank.
+
+### Round fifteen: no camera in the yank itself (2026-10-22, claude-helicam; the user's "I can't fucking see anything in 19")
+- [exe, IDA] StateUpdateCameraCallbackEvent (the key at .data 0xba5b4d0, qword 0x14ba5b4d0) is read in 30 places of 29 functions (re/ida.sh xrefs ba5b4d0), the states' camera
+  registrations: HeroStateDeathLocal 0x11c54d0, ScaledAnimToLedgeLocal 0x121f490, the Melee*Local family (0x124a8c0, vtable slot 22 of MeleeBase / IntoCollision /
+  Synced / IronWhiplash / SyncedToPerch / Unsynced), ParkourPivotLocal 0x12512c0, the web line fire's Local (0x128bb20, hosted), HeroStateWebYankCollectibleLocal 0x12ab5e0
+  (a collectible's yank), the jump / fall family 0x12e7c20, the web zip 0x1394260, the launch states 0x13a9650, swim 0x1323c80, vault dismount 0x133de80, and sixteen more
+  at 0x13cbc90 .. 0x14325b0 and two at 0x21ebe60 / 0x21ec7d0 whose classes were not named. **None lies in the yank family's code (0x1276ab0 .. 0x12a4f70: the manager, the processor, the Local, the base):
+  HeroStateWebYankAndThrow has no camera callback of its own.** Its OnEnter's "camera / aim call" 0x1053810 on [cache+0x228] is a call on the ranged-target
+  processor, not a camera. The WebWhip perk (skill_web_whip_pitch.config) has no camera field. So MSM2's camera in a throw is the follow camera (the player's) or the
+  combat camera (docs/re/combat-camera.md: its target place takes a yanked bot, BotStateWebYank), whichever the manager has selected; for a vehicle MSM2 has no yank.
+- The hosted camera for a far or high vehicle is therefore ours: gta/plugin/src/msm2host/grabcam.h, docs/log/claude-helicam.md.
