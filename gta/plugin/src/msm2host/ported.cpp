@@ -6771,6 +6771,11 @@ private:
     void hit(const HeroHit& h) override { hits_.push_back(h); }
     std::string hitNote() override { return std::exchange(hitNote_, {}); }
     std::string finisherCameraRow() const override {
+        if (grabShot_.active()) {  // [ours] the grab camera (grabcam.h): "grabcam/back m/lens deg/blend weight/the vehicle's half/circle/orbit height"
+            char g[96];
+            std::snprintf(g, sizeof g, "grabcam/%.1f/%.1f/%.2f/%.1f/%.1f/%.1f", grabShot_.pose().back, grabShot_.pose().fov * 57.29578f, grabShot_.weight(), grabbed_.half, grabbed_.circle, grabbed_.orbitY);
+            return g;
+        }
         if (!animCam_.active()) return "-";
         char b[64];
         std::snprintf(b, sizeof b, "/%.3f/%.1f/", animCam_.clipTime(), animCam_.fov() * 57.29578f);
