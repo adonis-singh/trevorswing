@@ -466,17 +466,11 @@ void logTick() {
 
     if (g_host.websDrawn())
         for (const msm2host::WebLineBuilt& w : g_host.webs().lines())
-        {
-            // hand_ / ps_ / pe_: the slot's hand as the rope sees it (GTA's hand bone and locator), MSM2's pose webStart and webEnd locator (diagnostic: how far the visible hand is from MSM2's)
-            const msm2host::WebRopes::Hand& h = g_host.webs().lastHand(w.slot);
-            const bool hand = w.slot == 0 || w.slot == 1;
-            const auto gta = [&](const Vec3& v) { const auto q = msm2host::toGta(v); return hand ? V3{q.x, q.y, q.z} : V3{0, 0, 0}; };
-            const V3 gh = gta(h.webStart), gp = gta(h.poseStart), ge = gta(h.webEnd);
             fprintf(g_webs, "%d,%u,%d,%d,0x%02X,%u,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.5f,%.4f,%u,%u,%u,%u,%u,%u,%u,%u,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f\n", frame, w.index,
                     w.kind, w.slot, w.flags, w.points, w.nearEnd.x, w.nearEnd.y, w.nearEnd.z, w.farEnd.x, w.farEnd.y,
                     w.farEnd.z, w.radius, w.dissolve, w.tubeTris, w.knots, w.knotTris, w.coneTris, w.drawnTris,
-                    g_host.webs().polys(), g_host.webs().texturedPolys(), msm2host::texturedBudget().used(frame), gh.x, gh.y, gh.z, gp.x, gp.y, gp.z, ge.x, ge.y, ge.z);
-        }
+                    g_host.webs().polys(), g_host.webs().texturedPolys(), msm2host::texturedBudget().used(frame), w.hand.x, w.hand.y, w.hand.z, w.poseStart.x, w.poseStart.y,
+                    w.poseStart.z, w.poseEnd.x, w.poseEnd.y, w.poseEnd.z);
     // The frame's textured polys of all drawing (kind -9; drawbudget.h: the web shells and the spider sense share kTexturedFrameCap), on frames that drew any.
     if (const uint32_t textured = msm2host::texturedBudget().used(frame))
         fprintf(g_webs, "%d,0,-9,0,0x00,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,%u,%u,0,0,0,0,0,0,0,0,0\n", frame, g_host.webs().texturedPolys(), textured);

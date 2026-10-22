@@ -23,8 +23,14 @@ void WebDrawer::draw(const WebRopes& webs, const WebView& view, const std::vecto
     // MSM2 seeds a rope's knots with its tube instance's address % 65535; the host's per-rope object is the points.
     webs.forEachLive([&](const msm2::webline::Rope& r) {
         if (r.count >= 2)
+        {
             lines_.push_back(mesh_.build(r, uint32_t(reinterpret_cast<uintptr_t>(r.pts) % 65535), view, webs.cone(r.splat),
                                          uint32_t(lines_.size()), tris_, parts_));
+            if (r.slot == 0 || r.slot == 1) {
+                const WebRopes::Hand& h = webs.lastHand(r.slot);
+                lines_.back().hand = toGta(h.webStart), lines_.back().poseStart = toGta(h.poseStart), lines_.back().poseEnd = toGta(h.webEnd);
+            }
+        }
     });
     if (strands)
         for (size_t i = 0; i < strands->size(); ++i) lines_.push_back(mesh_.buildStrand((*strands)[i], uint32_t(lines_.size()), view, tris_, parts_));
