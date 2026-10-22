@@ -73,3 +73,14 @@ entry, the pull's duration and ease, the lengthened yank phase.
 - The left line is fired at the throw's entry, about 0.2 s after the right one's event, and flies out for ~0.3 s while the ped is already coming in; it is not MSM2's timing (0.138 s into the 2H intro).
 - Pull: "a tiny bit" is the user's to judge: 0.37 -> 0.52 s (to 2 m), peak speed -20 %, mean -30 %; the intro clip plays at about half speed. Only far (50 m) pulls were run live; near ones in the rig.
 - Sound: the clip has the game's sound; not listened to. A second web-fire sound for the left line was not checked (HeroWebFireEvent is sent per line).
+
+## Lead review (2026-10-22)
+
+- Read: ported.cpp (the left hand's StartWebLineEvent on the kept strike manager when the web whip enters with an air person), webstrike startLine,
+  webwhip kAirYankSlow (the speed word +0x378 x 1.5 for the air person), whipcarry endPullEase / kEndPullBase..Max. Stacked on main (no conflicts).
+- Built (plugin 491847f63). ctest weblineend, webwhip, webthrow, webstrike, melee_weblines, webropes, grabcam, enemy: 8 of 8 pass (run by the lead on
+  the stacked head).
+- Looked at: airthrow_hands_roof_v1 (5 / s), full-resolution frames at 2.8 and 4.6 s, the worker's zoom033 (the user's second screenshot's moment): a
+  line from each fist to the man; after the release the lines fade from his hands toward the thrown man; the dark diagonal by his feet after the landing
+  is a crack in the pavement (full-resolution crop), not a line.
+- Not pinned offline: the left line in the 26-frame line fire (the rig plays the 50-frame fire, which has its own left line); live only (grab_check HANDS).
