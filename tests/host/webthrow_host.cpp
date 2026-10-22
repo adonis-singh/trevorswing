@@ -306,6 +306,8 @@ struct Script {
 struct CameraSeen {
     int release = 0, longestMiss = 0, missAfterBlend = 0;  // missAfterBlend: frames without the thing from frame 45 on (the blend in is 42 frames)
     float minHeroSize = 1e9f;  // the least his height is of the picture's height, from frame 45 on
+    float atRelease = 0, after21 = 0, after150 = 0;  // the camera's distance from him at the release and 21 and 150 frames later
+    float backStep = 0, backTurn = 0, backEnd = 0;  // from the release on to 3 s after it: the largest step (m) and turn (deg) of a frame, and the camera's distance from him at the end
     float both = 0, hero = 0, thing = 0, nearest = 1e9f, farthest = 0, maxStep = 0, maxTurn = 0, minFov = 1e9f, maxFov = 0;
 };
 struct Result {
@@ -621,6 +623,13 @@ static CameraSeen SeenFrom(const Result& r, size_t whip) {
         }
     }
     if (n > 0) c.both = float(both) / float(n), c.hero = float(hero) / float(n), c.thing = float(thing) / float(n);
+    if (end + 150 < r.camPos.size()) c.atRelease = dist(r.camPos[end], r.heroPath[end]), c.after21 = dist(r.camPos[end + 21], r.heroPath[end + 21]), c.after150 = dist(r.camPos[end + 150], r.heroPath[end + 150]);
+    for (size_t i = end + 1; i < r.camMat.size() && i <= end + 180; ++i) {
+        c.backStep = std::max(c.backStep, dist({r.camMat[i].r[3].x, r.camMat[i].r[3].y, r.camMat[i].r[3].z}, r.camPos[i - 1]));
+        const Vec3 f0 = r.camFwd[i - 1], f1 = r.camFwd[i];
+        c.backTurn = std::max(c.backTurn, std::acos(std::fmin(1.0f, std::fmax(-1.0f, f0.x * f1.x + f0.y * f1.y + f0.z * f1.z))) * 57.29578f);
+        c.backEnd = dist(r.camPos[i], r.heroPath[i]);
+    }
     return c;
 }
 
@@ -1747,7 +1756,7 @@ int main(int argc, char** argv) {
             bool aircraft;
             const char* what;
         };
-        for (const Case c : {Case{30.0f, 30.0f, 9.3f, 2.0f, true, "helicopter"}, Case{60.0f, 60.0f, 9.3f, 2.0f, true, "helicopter"}, Case{60.0f, 80.0f, 9.3f, 2.0f, true, "helicopter"},
+        for (const Case c : {Case{10.0f, 20.0f, 9.3f, 2.0f, true, "helicopter"}, Case{30.0f, 30.0f, 9.3f, 2.0f, true, "helicopter"}, Case{60.0f, 60.0f, 9.3f, 2.0f, true, "helicopter"}, Case{60.0f, 80.0f, 9.3f, 2.0f, true, "helicopter"},
                              Case{100.0f, 120.0f, 9.3f, 2.0f, true, "helicopter"}, Case{0.7f, 50.0f, 2.3f, 0.7f, false, "car"}, Case{0.7f, 10.0f, 2.3f, 0.7f, false, "car"}}) {
             FloorWorld w;
             w.hasVehicle = true;
@@ -1851,6 +1860,9 @@ int main(int argc, char** argv) {
             // follow camera's own worst (MSM2's yank: 1.32 m a frame), and nothing comes through the lens.
             if (whip > 0) {
                 const CameraSeen seen = SeenFrom(r, whip);
+                // Who gets the camera (grabcam.h wanted): an aircraft, and a car from 25 m; a nearer car keeps the follow camera, which never leaves 4.6 m from him.
+                if (c.aircraft || away >= 25.0f) Check(seen.farthest > 8.0f, name + ": the grab camera is on (" + std::to_string(seen.farthest) + " m from him at most)");
+                else Check(seen.farthest < 5.0f && seen.maxStep < 0.1f, name + ": the follow camera stays (" + std::to_string(seen.farthest) + " m from him at most, step " + std::to_string(seen.maxStep) + " m)");
                 std::printf("      camera: to the release (frame +%d): both in the picture on %.1f %% of the frames (Trevor %.1f %%, the vehicle %.1f %%), longest stretch without the vehicle %d frames; the camera %.1f .. %.1f m from him, "
                             "largest step %.2f m and %.2f deg a frame, lens %.0f .. %.0f deg, he is at least %.1f %% of the picture's height\n",
                             seen.release, 100.0f * seen.both, 100.0f * seen.hero, 100.0f * seen.thing, seen.longestMiss, seen.nearest, seen.farthest, seen.maxStep, seen.maxTurn, seen.minFov, seen.maxFov, 100.0f * seen.minHeroSize);
@@ -1858,6 +1870,10 @@ int main(int argc, char** argv) {
                     // The rig's camera is not aimed at the vehicle at the press (the player's is, by the stick: the blend in starts from it), so the first 0.7 s of the blend are not held to it.
                     Check(seen.both >= 0.85f, name + ": Trevor and the vehicle are both in the picture on " + std::to_string(100.0f * seen.both) + " % of the frames to the release");
                     Check(seen.missAfterBlend == 0, name + ": from the blend in's end to the release the vehicle is never out of the picture (" + std::to_string(seen.missAfterBlend) + " frames)");
+                    Check(seen.backStep < 1.3f && seen.backTurn < 3.0f && seen.backEnd < 8.0f, name + ": the camera goes back to the player's smoothly after the throw (at most " + std::to_string(seen.backStep) + " m and " + std::to_string(seen.backTurn) +
+                                                                                                    " deg a frame, " + std::to_string(seen.backEnd) + " m from him 3 s after the release)");
+                    Check(seen.after21 >= 0.97f * seen.atRelease && seen.after150 <= 0.5f * seen.atRelease, name + ": the camera holds for the flight's first third of a second (" + std::to_string(seen.after21) + " of " + std::to_string(seen.atRelease) +
+                                                                                                                 " m) and has come back by 2.5 s (" + std::to_string(seen.after150) + " m)");
                     Check(seen.minHeroSize >= 0.06f, name + ": Trevor is at least 6 % of the picture's height (" + std::to_string(100.0f * seen.minHeroSize) + " %)");
                     Check(seen.maxStep < 1.3f && seen.maxTurn < 2.5f, name + ": no camera snap (" + std::to_string(seen.maxStep) + " m, " + std::to_string(seen.maxTurn) + " deg a frame)");
                 }
