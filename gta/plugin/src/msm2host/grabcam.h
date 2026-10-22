@@ -39,6 +39,7 @@ constexpr float kMargin = 3.0f * kPi / 180.0f;      // between a subject and the
 constexpr float kBackOmega = 2.5f, kPitchOmega = 5.0f, kFovOmega = 4.0f;  // 1/s: the springs
 constexpr float kPullInSpeed = 25.0f, kReleaseSpeed = 8.0f;  // m/s: the camera held short by the world moves in this fast, and out this fast
 constexpr float kBlendIn = 0.7f, kBlendOut = 0.9f;  // s: from the player's camera to this, and back (the camera system's blend)
+constexpr float kLead = 0.5f;                       // the share of the blend in by which the aim and the lens have arrived
 constexpr double kHoldAfterRelease = 0.35;           // s: the camera keeps the thing in the picture this long after it is let go
 
 // The thing on the web and the hero, as the framing sees them.
@@ -63,6 +64,7 @@ struct Pose {
 inline Vec3 sub(Vec3 a, Vec3 b) { return {a.x - b.x, a.y - b.y, a.z - b.z}; }
 inline float clampf(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 inline float clamp01(float v) { return clampf(v, 0.0f, 1.0f); }
+inline float smooth(float u) { return u * u * (3.0f - 2.0f * u); }
 
 // The camera matrix (rows left, up, forward, position) of a position and a yaw / pitch (up positive), no roll.
 inline Mat4 matrixOf(const Vec3& p, float yaw, float pitch) {
@@ -263,7 +265,21 @@ public:
             full_ = msm2::camera::CameraBlend_Update(blend_);
             weight_ = blend_.duration > 0.0f ? std::min(blend_.elapsed / blend_.duration, 1.0f) : 1.0f;
             shown_ = blend_;
-            if (full_) shown_ = to_, weight_ = 1.0f;
+            if (full_) {
+                shown_ = to_, weight_ = 1.0f;
+            } else {
+                // The system's blend carries the position; the aim and the lens lead it: from wherever the camera is on its way, it looks where Trevor and the thing are both in the
+                // picture (the pitch and lens `aim` finds there), reached by kLead of the blend, and the framing slides into the spring's by its end. A straight blend of the two
+                // cameras' directions swung him out of the picture below for a third of a second.
+                const Vec3 at = row(blend_.m, 3);
+                const Pose a = aim(at, camera_.pose().yaw, points(s));
+                const float w = weight_, lead = smooth(clamp01(blend_.elapsed / (kLead * blend_.duration)));
+                const float pitch = a.pitch + (p.pitch - a.pitch) * w, fovV = clampf(a.fov, kMinFov, kMaxFov) * (1.0f - w) + p.fov * w;
+                Mat4 m = msm2::camera::MatBlend4(followView, matrixOf(at, p.yaw, pitch), lead);
+                m.r[3] = {at.x, at.y, at.z, 1.0f};
+                shown_.m = m;
+                shown_.fov = followFov + (2.0f * std::atan(std::tan(fovV * 0.5f) * kAspect) - followFov) * lead;
+            }
         } else {
             shown_ = to_;
         }
