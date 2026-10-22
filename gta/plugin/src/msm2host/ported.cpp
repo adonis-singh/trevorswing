@@ -86,6 +86,7 @@
 #include "melee_weblines.h"
 #include "syncedthrow.h"
 #include "webwhip.h"
+#include "grabcam.h"
 #include "webshooter.h"
 #include "webstrike.h"
 #include "swing/arc.h"
@@ -1505,7 +1506,8 @@ private:
         }
         cam_ = combat.shown ? combat.view : camera_.view();
         combatShown_ = !combat.shown ? 0 : combatCam_->blendDuration() > 0.0f ? 1 : 2;
-        const float lensFov = combat.shown ? combat.fov : camera_.viewFov();
+        float lensFov = combat.shown ? combat.fov : camera_.viewFov();
+        grabCameraFrame(dt, moved, lensFov);  // [ours] a far vehicle's web throw has its own camera (grabcam.h); the shakes and the hit effects ride on it
         shakerFrame(dt, h);
         // The hero camera's hit effects (hit_effects.h): the cameraTarget joint's sample, the component's update, this frame's move starts, impacts' shakes
         // and move ends, then the camera turned by the joint tracking and the roll.
@@ -1521,6 +1523,58 @@ private:
         camRendered_ = cam_;
         viewFov_ = hitFx_.lens(lensFov);  // the lens with the hit effects' offset (0x990870: 0x9d3df0)
         animCameraFrame(dt, moved);
+        grabCameraHandBack();
+    }
+
+    // [ours] The web throw of a far or high vehicle (grabcam.h): from its entry to its release the camera stands behind the hero where he, the vehicle and its orbit are all in the
+    // picture; the player's camera (the follow camera, which goes on underneath) is blended out of and handed back to by the camera system's own blend. The throw goes where the
+    // shown camera looks (throwaim.h), so it flies away from this one.
+    void grabCameraFrame(float dt, const Mat4& moved, float& lens) {
+        HostWebWhip::CarryView v;
+        const bool carrying = move_ == Move::WebWhip && webWhip_.carryView(&v);
+        if (!carrying) {
+            grabTried_ = false;
+            if (grabShot_.active()) grabShot_.startBlendOut();  // the state ended or was handed back with the camera still on
+            if (!grabShot_.active()) return;
+        }
+        grabbed_ = carrying ? v : grabbed_;
+        const World::Carryable c = world_->carryable(grabbed_.entity);
+        const Vec3 hero = xyz(moved.r[3]);
+        grabcam::Subject s;
+        s.hero = hero;
+        s.thing = c.kind == World::Carryable::Kind::None ? lastGrabThing_ : c.pos;
+        lastGrabThing_ = s.thing;
+        s.half = grabbed_.half, s.halfH = grabbed_.halfHeight, s.circle = grabbed_.circle, s.orbitY = grabbed_.orbitY;
+        const Vec3 fwd = xyz(camFollow_.r[2]);
+        const float followYaw = std::atan2(fwd.x, fwd.z);
+        if (!grabShot_.active()) {
+            if (grabTried_ || !carrying || v.released) return;
+            grabTried_ = true;  // one decision a throw
+            if (!grabcam::wanted(v.aircraft, length(s.thing - hero))) return;
+            grabShot_.begin(s, cam_, lens, followYaw);
+            grabReleasedAt_ = -1.0, grabClear_ = 1.0f;
+        }
+        if (carrying && v.released && grabReleasedAt_ < 0.0) grabReleasedAt_ = now_;
+        if (grabReleasedAt_ >= 0.0 && now_ - grabReleasedAt_ >= grabcam::kHoldAfterRelease) grabShot_.startBlendOut();
+        // The world's answer for the camera's line, the follow camera's preset (11). The vehicle on the web is no obstacle (it swings round the line); a frame it is the nearest hit, the
+        // last answer stands (the world answers the nearest hit only).
+        const auto clear = [&](const Vec3& from, const Vec3& to) {
+            const float len = length(to - from);
+            std::vector<RayHit> hits;
+            world_->sweeps(from, to, 0.35f, 1, coll::presetMask(11), hits);
+            if (hits.empty()) return grabClear_ = 1.0f;
+            if (hits[0].entity == grabbed_.entity) return grabClear_;
+            return grabClear_ = len > 1e-3f ? std::max(hits[0].dist - 0.5f, 0.0f) / len : 1.0f;
+        };
+        grabShot_.frame(s, dt, clear, cam_, lens);
+        cam_ = grabShot_.view();  // also the frame that ends it
+        lens = grabShot_.fov();
+    }
+    // The frame after the camera ended: the follow camera is activated from the view it ended on (the camera system's hand-back).
+    void grabCameraHandBack() {
+        msm2::camera::CameraNode last;
+        float blendTime = 0.0f;
+        if (grabShot_.takeHandBack(&last, &blendTime)) camera_.activateFrom(last, 0.0f, blendTime, camWorld_);
     }
 
     // MSM2's combat camera (HostCombatCamera) in two halves, while the switch g_combatCamera is on: the manager's selection before the follow camera's frame
@@ -7971,6 +8025,12 @@ private:
     std::vector<uint64_t> feelHeroAssets_;             // the hero clips feel_'s hero track holds the events of
     FinisherCameraClips camClips_;        // the camera clips of the hero clip a kill move plays (found in the install's path list)
     HostAnimCamera animCam_;              // the finisher's anim camera (anim_camera.h)
+    grabcam::Shot grabShot_;              // [ours] the camera of a far vehicle's web throw (grabcam.h)
+    HostWebWhip::CarryView grabbed_;      // .. the vehicle on the web as the camera last saw it
+    Vec3 lastGrabThing_{};
+    float grabClear_ = 1.0f;              // .. the last answer of the world for the camera's line
+    bool grabTried_ = false;              // .. the decision for this throw is made
+    double grabReleasedAt_ = -1.0;        // .. the game time of the release
     std::string animCamName_, animCamHow_;  // its clip's file name (no folder, no extension) and how it was picked ("own" or "forced": g_forcedCameraClip): combat.csv's fin_cam
     HostHitFx hitFx_;                     // the camera's hit effects: the lens kick of a melee hit (hit_effects.h)
     uint32_t meleeVibrations_ = 0;        // HeroMeleeVibrationEvents the impacts posted (0xaf6f70)

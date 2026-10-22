@@ -301,6 +301,12 @@ struct Script {
     AudioTrace* audio = nullptr;  // the sounds the host would post, per frame (audio_trace.h)
 };
 
+// [ours] Is Trevor and the thing on the web in the picture? Per frame from the web throw's entry (`whip`, the frame index in Result) to the release (the first frame after the thing was
+// nearest to him that it is 15 % farther than that), the shown camera projected: his pelvis or head, and the thing's centre, inside the picture with a 4 % margin.
+struct CameraSeen {
+    int release = 0, longestMiss = 0;
+    float both = 0, hero = 0, thing = 0, nearest = 1e9f, farthest = 0, maxStep = 0, maxTurn = 0, minFov = 1e9f, maxFov = 0;
+};
 struct Result {
     bool threw = false;
     std::vector<std::pair<std::string, int>> states;  // each state and the frames spent in it, in order
@@ -328,6 +334,8 @@ struct Result {
     float ropeWorst = 0.0f;
     int ropeLast = -1;                 // the last frame with a rope after the first web_whip frame
     std::vector<Vec3> heroFwd, camFwd, camPos;  // the hero's facing and the camera's forward after each frame (Output::forward, Output::camera)
+    std::vector<Mat4> camMat;                   // the shown camera after each frame (rows left, up, forward, position)
+    std::vector<float> camFov;                  // and its vertical lens (degrees)
     // The hero's right arm through web_whip (the user, 2026-10-14: "his hands sometimes move weird"): per frame the hero's place and facing, the pose's right upper arm, hand and web end
     // in the world, and the carried thing's place.
     struct Arm {
@@ -449,6 +457,7 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
         r.heroFwd.push_back(out.forward);
         r.camFwd.push_back({out.camera.r[2].x, out.camera.r[2].y, out.camera.r[2].z});
         r.camPos.push_back({out.camera.r[3].x, out.camera.r[3].y, out.camera.r[3].z});
+        r.camMat.push_back(out.camera), r.camFov.push_back(out.cameraFov);
         r.heroPath.push_back(out.pos), r.pedPath.push_back({world.pedM.r[3].x, world.pedM.r[3].y, world.pedM.r[3].z});
         r.thingPath.push_back(world.hasVehicle ? world.vehicle.pos : r.pedPath.back());
         {
@@ -555,6 +564,56 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
 }
 
 }  // namespace
+
+static CameraSeen SeenFrom(const Result& r, size_t whip) {
+    CameraSeen c;
+    const auto dist = [](const Vec3& a, const Vec3& b) { return std::sqrt((a.x - b.x) * (a.x - b.x) + (a.y - b.y) * (a.y - b.y) + (a.z - b.z) * (a.z - b.z)); };
+    size_t end = r.thingPath.size() - 1;
+    float least = 1e9f;
+    size_t nearestAt = whip;
+    for (size_t i = whip; i < r.thingPath.size() && r.states.size(); ++i) {
+        const float d = dist(r.thingPath[i], r.heroPath[i]);
+        if (d < least) least = d, nearestAt = i;
+    }
+    for (size_t i = nearestAt; i < r.thingPath.size(); ++i)
+        if (dist(r.thingPath[i], r.heroPath[i]) > 1.15f * least) {
+            end = i;
+            break;
+        }
+    c.release = int(end - whip);
+    int both = 0, hero = 0, thing = 0, miss = 0, n = 0;
+    for (size_t i = whip; i <= end && i < r.camMat.size(); ++i, ++n) {
+        const Mat4& m = r.camMat[i];
+        const Vec3 left{m.r[0].x, m.r[0].y, m.r[0].z}, up{m.r[1].x, m.r[1].y, m.r[1].z}, fwd{m.r[2].x, m.r[2].y, m.r[2].z}, eye{m.r[3].x, m.r[3].y, m.r[3].z};
+        const float tv = std::tan(r.camFov[i] * 0.5f * 3.14159265f / 180.0f), th = tv * 16.0f / 9.0f;
+        const auto shown = [&](const Vec3& p) {
+            const Vec3 d{p.x - eye.x, p.y - eye.y, p.z - eye.z};
+            const float z = d.x * fwd.x + d.y * fwd.y + d.z * fwd.z;
+            if (z < 0.1f) return false;
+            return std::fabs((d.x * left.x + d.y * left.y + d.z * left.z) / z / th) <= 0.96f && std::fabs((d.x * up.x + d.y * up.y + d.z * up.z) / z / tv) <= 0.96f;
+        };
+        const Vec3 h = r.heroPath[i];
+        const bool a = shown({h.x, h.y + 0.9f, h.z}) || shown({h.x, h.y + 1.7f, h.z}), b = shown(r.thingPath[i]);
+        hero += a, thing += b, both += a && b;
+        if (std::getenv("GRABCAM_TRACE") && (i - whip) % 6 == 0) {
+            const Vec3 d{r.thingPath[i].x - eye.x, r.thingPath[i].y - eye.y, r.thingPath[i].z - eye.z};
+            const float z = d.x * fwd.x + d.y * fwd.y + d.z * fwd.z;
+            std::printf("          +%3d cam %5.1f m from him, lens %4.1f; thing at (%+6.2f %+6.2f) depth %5.1f  hero %d thing %d\n", int(i - whip), dist(eye, r.heroPath[i]), r.camFov[i],
+                        z > 0.1f ? (d.x * left.x + d.y * left.y + d.z * left.z) / z / th : 99.0f, z > 0.1f ? (d.x * up.x + d.y * up.y + d.z * up.z) / z / tv : 99.0f, z, int(a), int(b));
+        }
+        miss = b ? 0 : miss + 1, c.longestMiss = std::max(c.longestMiss, miss);
+        c.nearest = std::min(c.nearest, dist(eye, h)), c.farthest = std::max(c.farthest, dist(eye, h));
+        c.minFov = std::min(c.minFov, r.camFov[i]), c.maxFov = std::max(c.maxFov, r.camFov[i]);
+        if (i > whip) {
+            c.maxStep = std::max(c.maxStep, dist(eye, r.camPos[i - 1]));
+            const Vec3 f0 = r.camFwd[i - 1];
+            const float dotv = std::fmin(1.0f, std::fmax(-1.0f, f0.x * fwd.x + f0.y * fwd.y + f0.z * fwd.z));
+            c.maxTurn = std::max(c.maxTurn, std::acos(dotv) * 57.29578f);
+        }
+    }
+    if (n > 0) c.both = float(both) / float(n), c.hero = float(hero) / float(n), c.thing = float(thing) / float(n);
+    return c;
+}
 
 int main(int argc, char** argv) {
     if (argc < 5) {
@@ -1778,6 +1837,19 @@ int main(int argc, char** argv) {
                 Check(turnMax > 2.0f && std::fabs(tumble) < 0.3f, name + ": its tail swings (" + std::to_string(turnMax) + " rad/s) and it comes back upright (" + std::to_string(tumble) + " rad over the pull)");
             } else {
                 Check(tumble > 6.0f && tumble < 10.0f && turnMax == 0.0f, name + ": it tumbles end over end (" + std::to_string(tumble) + " rad over the pull, about 1.25 turns)");
+            }
+            // [ours] The camera (grabcam.h): from the state's entry to the vehicle's release, Trevor and the vehicle are in the picture, the camera never steps more than the
+            // follow camera's own worst (MSM2's yank: 1.32 m a frame), and nothing comes through the lens.
+            if (whip > 0) {
+                const CameraSeen seen = SeenFrom(r, whip);
+                std::printf("      camera: to the release (frame +%d): both in the picture on %.1f %% of the frames (Trevor %.1f %%, the vehicle %.1f %%), longest stretch without the vehicle %d frames; the camera %.1f .. %.1f m from him, "
+                            "largest step %.2f m and %.2f deg a frame, lens %.0f .. %.0f deg\n",
+                            seen.release, 100.0f * seen.both, 100.0f * seen.hero, 100.0f * seen.thing, seen.longestMiss, seen.nearest, seen.farthest, seen.maxStep, seen.maxTurn, seen.minFov, seen.maxFov);
+                if (far) {
+                    Check(seen.both >= 0.95f, name + ": Trevor and the vehicle are both in the picture on " + std::to_string(100.0f * seen.both) + " % of the frames to the release");
+                    Check(seen.longestMiss <= 6, name + ": the vehicle is never out of the picture for more than 6 frames (" + std::to_string(seen.longestMiss) + ")");
+                    Check(seen.maxStep < 1.0f && seen.maxTurn < 2.5f, name + ": no camera snap (" + std::to_string(seen.maxStep) + " m, " + std::to_string(seen.maxTurn) + " deg a frame)");
+                }
             }
         }
     }

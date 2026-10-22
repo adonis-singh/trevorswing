@@ -1062,6 +1062,19 @@ int HostWebWhip::carriedPed() const { return (m_->active || m_->requested) && m_
 
 int HostWebWhip::carriedObject() const { return (m_->active || m_->requested) && m_->what == Impl::Target::Object ? m_->ped : 0; }
 
+bool HostWebWhip::carryView(CarryView* out) const {
+    const Impl& m = *m_;
+    if (!(m.active || m.requested) || m.what != Impl::Target::Object || m.gone || m.carry.stage == WhipCarry::Stage::None) return false;
+    const WhipCarry& c = m.carry;
+    out->entity = m.ped, out->half = c.half, out->halfHeight = c.halfHeight, out->aircraft = c.aircraft;
+    out->released = c.stage == WhipCarry::Stage::Thrown;
+    // The circle: the pose's once the pull is over, else the least it can be (WhipCarry::circle: a vehicle's near side kClear from him, its underside kLift over his feet).
+    const bool known = c.stage == WhipCarry::Stage::Carry || c.stage == WhipCarry::Stage::Thrown;
+    out->circle = known ? c.radius : c.half + WhipCarry::kClear;
+    out->orbitY = known ? c.height : c.halfHeight + WhipCarry::kLift;
+    return true;
+}
+
 bool HostWebWhip::requestObject(const WebWhipFrame& fr, int entity) {
     Impl& m = *m_;
     if (m.active || entity == 0 || !fr.world) return false;
