@@ -147,6 +147,7 @@ void CrossGame::carryTake(int entity) {
     ENTITY::SET_ENTITY_DYNAMIC(entity, true);
     ENTITY::FREEZE_ENTITY_POSITION(entity, false);
     carried_ = entity;
+    carryTurn_ = 0.0f;
 }
 
 void CrossGame::carryMove(int entity, GVec to, float dt, float turn) {
