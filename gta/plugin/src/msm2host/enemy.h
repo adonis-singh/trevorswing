@@ -176,6 +176,9 @@ private:
     // height off the ground.
     void genericDeath(Bot& b, const EnemyHero& hero, float height);
     bool deathAnim(Bot& b, const EnemyHero& hero, const msm2::bot::ReactContext& ctx);
+    // [ours] A bot the hero's hit has killed (World::pedDoomed: the one-hit rule) whose react graph picked a stagger on its feet (a knock back, a generic hit react, a stun)
+    // goes down with the hit instead: MSM2's death animation (deathAnim), else the generic death. True when it did (the caller does not start the node).
+    bool doomedStagger(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero, const msm2::bot::ReactContext& ctx);
     // The generic hit react of a living bot whose synced reaction's start kept it out (docs/re/enemy-react.md "Round twenty-two"): on the ground
     // BotStateHitReactGame's params, in the air BotStateKnockUp's. False: nothing started.
     bool genericReact(Bot& b, const EnemyHero& hero, const msm2::bot::ReactContext& ctx, float dt);
@@ -210,7 +213,7 @@ private:
     World* world_ = nullptr;  // the last frame's (a new bot's matrix before its first frame)
     // Status counters: moves started on a ped, joins, moves that ended before the join; the last frame's hero.
     std::map<uint32_t, int> picks_;  // the react nodes started, by class (status)
-    int starts_ = 0, joins_ = 0, misses_ = 0, unreacted_ = 0, ragdolls_ = 0, clipReplays_ = 0, responses_ = 0;  // responses: joins the react graph answered with an attack response (the bot counters, GTA's AI takes it back); unreacted: joins the react graph picked nothing for; clipReplays: clips GTA stopped playing that were started again
+    int starts_ = 0, joins_ = 0, misses_ = 0, unreacted_ = 0, ragdolls_ = 0, clipReplays_ = 0, responses_ = 0, staggerCuts_ = 0;  // staggerCuts: doomed staggers replaced by the death (doomedStagger);  // responses: joins the react graph answered with an attack response (the bot counters, GTA's AI takes it back); unreacted: joins the react graph picked nothing for; clipReplays: clips GTA stopped playing that were started again
     int deathAnims_ = 0;  // death animations started (deathAnim)
     int wallFlops_ = 0;   // BotStateWallFlop entered (wallFlopReact)
     int genericGround_ = 0, genericAir_ = 0;  // generic hit reacts started (genericReact)
