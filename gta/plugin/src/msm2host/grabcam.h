@@ -31,10 +31,10 @@ constexpr float kPi = 3.14159265f;
 constexpr float kAspect = 16.0f / 9.0f;
 // OURS. Metres and radians.
 constexpr float kMinBack = 9.0f, kMaxBack = 40.0f;  // how far behind the hero (horizontally)
-constexpr float kOrbitClear = 8.0f;                 // the least between the camera and the nearest the thing comes to it: back >= circle + half / 2 + this
+constexpr float kOrbitClear = 5.0f;                 // the least between the camera and the nearest the thing comes to it: back >= circle + half / 2 + this
 constexpr float kHeightBase = 2.0f, kHeightPerBack = 0.10f, kMaxHeight = 6.0f;  // over the hero's feet
 constexpr float kHeroHeight = 1.9f, kChestHeight = 1.3f;  // the head and the chest over the feet
-constexpr float kPreferredFov = 52.0f * kPi / 180.0f, kMinFov = 38.0f * kPi / 180.0f, kMaxFov = 78.0f * kPi / 180.0f;  // vertical
+constexpr float kPreferredFov = 60.0f * kPi / 180.0f, kMinFov = 38.0f * kPi / 180.0f, kMaxFov = 80.0f * kPi / 180.0f;  // vertical
 constexpr float kMargin = 3.0f * kPi / 180.0f;      // between a subject and the picture's edge, each side
 constexpr float kBackOmega = 2.5f, kPitchOmega = 5.0f, kFovOmega = 4.0f;  // 1/s: the springs
 constexpr float kPullInSpeed = 25.0f, kReleaseSpeed = 8.0f;  // m/s: the camera held short by the world moves in this fast, and out this fast

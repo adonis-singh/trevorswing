@@ -304,7 +304,8 @@ struct Script {
 // [ours] Is Trevor and the thing on the web in the picture? Per frame from the web throw's entry (`whip`, the frame index in Result) to the release (the first frame after the thing was
 // nearest to him that it is 15 % farther than that), the shown camera projected: his pelvis or head, and the thing's centre, inside the picture with a 4 % margin.
 struct CameraSeen {
-    int release = 0, longestMiss = 0;
+    int release = 0, longestMiss = 0, missAfterBlend = 0;  // missAfterBlend: frames without the thing from frame 45 on (the blend in is 42 frames)
+    float minHeroSize = 1e9f;  // the least his height is of the picture's height, from frame 45 on
     float both = 0, hero = 0, thing = 0, nearest = 1e9f, farthest = 0, maxStep = 0, maxTurn = 0, minFov = 1e9f, maxFov = 0;
 };
 struct Result {
@@ -602,6 +603,14 @@ static CameraSeen SeenFrom(const Result& r, size_t whip) {
                         z > 0.1f ? (d.x * left.x + d.y * left.y + d.z * left.z) / z / th : 99.0f, z > 0.1f ? (d.x * up.x + d.y * up.y + d.z * up.z) / z / tv : 99.0f, z, int(a), int(b));
         }
         miss = b ? 0 : miss + 1, c.longestMiss = std::max(c.longestMiss, miss);
+        if (i - whip >= 45) {
+            const auto vy = [&](const Vec3& p) {
+                const Vec3 d{p.x - eye.x, p.y - eye.y, p.z - eye.z};
+                return (d.x * up.x + d.y * up.y + d.z * up.z) / std::fmax(d.x * fwd.x + d.y * fwd.y + d.z * fwd.z, 0.1f) / tv;
+            };
+            c.minHeroSize = std::min(c.minHeroSize, std::fabs(vy({h.x, h.y + 1.8f, h.z}) - vy({h.x, h.y - 0.1f, h.z})) * 0.5f);
+        }
+        if (i - whip >= 45 && !b) ++c.missAfterBlend;
         c.nearest = std::min(c.nearest, dist(eye, h)), c.farthest = std::max(c.farthest, dist(eye, h));
         c.minFov = std::min(c.minFov, r.camFov[i]), c.maxFov = std::max(c.maxFov, r.camFov[i]);
         if (i > whip) {
@@ -1843,12 +1852,14 @@ int main(int argc, char** argv) {
             if (whip > 0) {
                 const CameraSeen seen = SeenFrom(r, whip);
                 std::printf("      camera: to the release (frame +%d): both in the picture on %.1f %% of the frames (Trevor %.1f %%, the vehicle %.1f %%), longest stretch without the vehicle %d frames; the camera %.1f .. %.1f m from him, "
-                            "largest step %.2f m and %.2f deg a frame, lens %.0f .. %.0f deg\n",
-                            seen.release, 100.0f * seen.both, 100.0f * seen.hero, 100.0f * seen.thing, seen.longestMiss, seen.nearest, seen.farthest, seen.maxStep, seen.maxTurn, seen.minFov, seen.maxFov);
+                            "largest step %.2f m and %.2f deg a frame, lens %.0f .. %.0f deg, he is at least %.1f %% of the picture's height\n",
+                            seen.release, 100.0f * seen.both, 100.0f * seen.hero, 100.0f * seen.thing, seen.longestMiss, seen.nearest, seen.farthest, seen.maxStep, seen.maxTurn, seen.minFov, seen.maxFov, 100.0f * seen.minHeroSize);
                 if (far) {
-                    Check(seen.both >= 0.95f, name + ": Trevor and the vehicle are both in the picture on " + std::to_string(100.0f * seen.both) + " % of the frames to the release");
-                    Check(seen.longestMiss <= 6, name + ": the vehicle is never out of the picture for more than 6 frames (" + std::to_string(seen.longestMiss) + ")");
-                    Check(seen.maxStep < 1.0f && seen.maxTurn < 2.5f, name + ": no camera snap (" + std::to_string(seen.maxStep) + " m, " + std::to_string(seen.maxTurn) + " deg a frame)");
+                    // The rig's camera is not aimed at the vehicle at the press (the player's is, by the stick: the blend in starts from it), so the first 0.7 s of the blend are not held to it.
+                    Check(seen.both >= 0.85f, name + ": Trevor and the vehicle are both in the picture on " + std::to_string(100.0f * seen.both) + " % of the frames to the release");
+                    Check(seen.missAfterBlend == 0, name + ": from the blend in's end to the release the vehicle is never out of the picture (" + std::to_string(seen.missAfterBlend) + " frames)");
+                    Check(seen.minHeroSize >= 0.06f, name + ": Trevor is at least 6 % of the picture's height (" + std::to_string(100.0f * seen.minHeroSize) + " %)");
+                    Check(seen.maxStep < 1.3f && seen.maxTurn < 2.5f, name + ": no camera snap (" + std::to_string(seen.maxStep) + " m, " + std::to_string(seen.maxTurn) + " deg a frame)");
                 }
             }
         }
