@@ -3,8 +3,11 @@
 // the hero's web until the throw clip's release; in the whip's takes that place is the hero pose's igLoc_RT_webEnd (whipweapon.h). MSM2 has no vehicle on a web and no take
 // of a bot or an object on one, so the path here is OURS, built on that one fact:
 //   - Line: the web is on the target and it stays where it is (the state's line fire and its hold, phases 0 and 1);
-//   - Pull: from the hit test, over the state's own yank duration (+0x344), from where it was, along the bearing it was taken at, to the circle (an ease of ours):
-//     the circle's radius and height are the pose's right web end seen from the hero (its distance and height; a vehicle's radius is pushed out until its near side is
+//   - Pull: from the hit test, from where it was to the circle. A person: over the state's own yank duration (+0x344), along the bearing it was taken at (an ease of ours).
+//     A vehicle: a yank (the user, 2026-10-22: "for heli, it coming closer is way too boring and same-y ... it just moves in a straight line towards trevor at like 10 meters per
+//     second ... it feels bad"): a jerk on the line (the drop starts at 2.5 times its mean speed, the reel-in at 1.5), the thing falls like a pendulum on the line (faster than it is reeled in, so it bows below the chord), sweeping
+//     round him as it comes (it arrives on the way the circle goes), in under a second whatever the distance (vehiclePull), reacting to the jerk (lean, tumble, tail swing:
+//     `lean`, `turn`; the line's strain before it). The circle's radius and height are the pose's right web end seen from the hero (its distance and height; a vehicle's radius is pushed out until its near side is
 //     kClear from him and its underside kLift over his feet: a tank or a helicopter circles at its half length plus kClear, a car at about 5 m). A ped is never
 //     farther from him than where it was taken;
 //   - Carry: a circle about the hero, OURS: constant radius and height, its bearing starting where the pull ended and advancing in one sense only (kSense, the sense
@@ -39,6 +42,14 @@ struct WhipCarry {
     // 1.4 s at a mean 110 m/s (the smoothstep's peak is 1.5 times it) and one 40 m away in 0.67 s. The state goes on with its own phases meanwhile (the spin starts while it is
     // still coming in); the circle begins when the pull ends.
     static constexpr float kPullNear = 20.0f, kPullSpeed = 120.0f, kPullExtraMax = 0.9f;
+    // OURS, the vehicle's yank (the user, 2026-10-22; the header's Pull): the pull takes kYankBase + gap / kYankPerM seconds when the gap (its distance to the circle) is past kPullNear, at most kYankMax, else the state's yank duration:
+    // 0.60 s from 40 m, 0.80 s from 80 m, 1.0 s from 120 m, at most 1.1 s. The jerk: the drop's slope at the start in mean speeds (kJerk), the reel-in's kReel; the thing falls faster than it is reeled in, so it bows below the chord. The sweep round him: kSweepPerM rad a metre of gap, at most kSweepMax.
+    static constexpr float kYankBase = 0.40f, kYankPerM = 200.0f, kYankMax = 1.1f, kJerk = 2.5f, kReel = 1.5f, kSweepPerM = 0.011f, kSweepMax = 0.9f;
+    // OURS, the thing's reaction (rad, rad/s, Hz): its top leans toward him and swings back as a damped oscillation of the line's jerk (lean kLeanAircraft / kLeanCar, kLeanDamp a
+    // second, kLeanHz), a car also tumbles kCarTurns turns end over end on the way in, an aircraft's tail swings (kTailSwing rad/s at the jerk, the same damping). Before the jerk the
+    // line strains: a tremor of kStrainHz growing to kStrainAmp (aircraft) / kStrainAmpCar rad over kStrainRise s of the hold.
+    static constexpr float kLeanAircraft = 0.5f, kLeanCar = 0.8f, kLeanDamp = 3.0f, kLeanHz = 2.2f, kCarTurns = 1.25f, kTailSwing = 4.0f;
+    static constexpr float kStrainHz = 7.0f, kStrainAmp = 0.10f, kStrainAmpCar = 0.05f, kStrainRise = 1.2f;
     // OURS: the bearing (atan2(x, z) seen from the hero) falls through the pose's sweep: from the front to the hero's left (+x to -x), as the target goes on the circle.
     static constexpr float kSense = -1.0f;
     static constexpr float kOmegaMax = 24.0f;  // rad/s: the fastest the circle is run to meet the aim at the release (a spin at 3 loops a second is 18.8)
@@ -55,6 +66,12 @@ struct WhipCarry {
     float r0 = 0.0f, y0 = 0.0f, a0 = 0.0f; // where the pull began, seen from the hero: distance, height, bearing
     float radius = 0.0f, height = 0.0f;    // the circle
     float omega = 0.0f;                    // |rad/s| of the last frame's advance
+    bool aircraft = false;                 // a helicopter or plane: its reaction is a lean and a tail swing, a car's a lean and a tumble
+    float sweep = 0.0f;                    // the vehicle's pull: the bearing it sweeps through on the way in (rad, in the circle's sense)
+    float tLine = 0.0f;                    // the time the line has strained (stage Line)
+    float lean = 0.0f;                     // the reaction this frame: rad/s its top tips toward the hero (negative: away) ..
+    Vec3 toward{};                         // .. the horizontal unit vector from the thing to him
+    bool jerked = false;                   // the pull's first frame: the jerk (the camera's shake)
     uint8_t prevPhase = 255;
     float prevClip = 0.0f;                 // layer 0's clip phase last frame
     bool throwing = false;                 // the throw phase's plan is made
@@ -76,10 +93,10 @@ struct WhipCarry {
     };
 
     // The web is on the target (the state's request).
-    void line(bool isPerson, float halfSize, float halfH, const Vec3& at) {
+    void line(bool isPerson, float halfSize, float halfH, const Vec3& at, bool isAircraft = false) {
         *this = {};
         stage = Stage::Line;
-        person = isPerson, half = halfSize, halfHeight = halfH;
+        person = isPerson, half = halfSize, halfHeight = halfH, aircraft = isAircraft;
         start = pos = at;
     }
     // The state's hit test: the pull begins from where the target is.
@@ -134,6 +151,35 @@ struct WhipCarry {
     static float wrapPi(float a) { return a - kTwoPi * std::floor((a + 3.14159265f) / kTwoPi); }
     static float wrap2Pi(float a) { return a - kTwoPi * std::floor(a / kTwoPi); }
 
+    // The vehicle's pull (ours, the header's Pull): its duration from its distance to the circle, `stateTime` the state's yank duration for the near ones.
+    static float vehiclePull(float gap, float stateTime) { return gap > kPullNear ? std::fmin(std::fmax(kYankBase + gap / kYankPerM, 0.45f), kYankMax) : stateTime; }
+    static float smoother(float u) { return u * u * u * (u * (6.0f * u - 15.0f) + 10.0f); }
+    // A cubic Hermite from 0 to 1 whose slope at 0 is `slope` and at 1 is 0 (slope 0 is the smoothstep; 2.5: a jerk at the start, a soft arrival).
+    static float hermite(float u, float slope) { return u * (slope + u * (3.0f - 2.0f * slope + u * (slope - 2.0f))); }
+    // The reaction of the thing to the jerk this frame (the header's Pull), on the pull's progress `u` and time `t`: `lean` and `turn` (the tail swing), the direction it leans
+    // toward the hero. A damped oscillation e^-kt sin(wt) of amplitude A: its rate is the derivative.
+    void react(const In& in, float u, float t) {
+        const Vec3 o{in.hero.r[3].x, in.hero.r[3].y, in.hero.r[3].z};
+        const float dx = o.x - pos.x, dz = o.z - pos.z, l = std::sqrt(dx * dx + dz * dz);
+        toward = l > 1e-3f ? Vec3{dx / l, 0.0f, dz / l} : Vec3{0.0f, 0.0f, 1.0f};
+        const float w = kTwoPi * kLeanHz, e = std::exp(-kLeanDamp * t);
+        const float amp = aircraft ? kLeanAircraft : kLeanCar;
+        lean = amp * e * (w * std::cos(w * t) - kLeanDamp * std::sin(w * t));
+        turn = 0.0f;
+        if (aircraft) turn = kSense * kTailSwing * e * std::cos(w * t);
+        else lean += kTwoPi * kCarTurns / (pullLength > 1e-3f ? pullLength : 1.0f) * 6.0f * u * (1.0f - u);  // its mean is kCarTurns turns over the pull
+    }
+    // The line's strain before the jerk (stage Line, a vehicle): a tremor of the thing, growing. Call once a frame with the hero's matrix and the thing's place.
+    void strain(float dt, const Mat4& hero, const Vec3& at) {
+        lean = 0.0f;
+        if (stage != Stage::Line || person) return;
+        tLine += dt;
+        const float dx = hero.r[3].x - at.x, dz = hero.r[3].z - at.z, l = std::sqrt(dx * dx + dz * dz);
+        toward = l > 1e-3f ? Vec3{dx / l, 0.0f, dz / l} : Vec3{0.0f, 0.0f, 1.0f};
+        const float amp = aircraft ? kStrainAmp : kStrainAmpCar, a = (0.2f + 0.8f * std::fmin(tLine / kStrainRise, 1.0f)) * amp, w = kTwoPi * kStrainHz;
+        lean = a * w * std::cos(w * tLine);
+    }
+
     // One frame, after the state's step and the graph advance.
     void step(const In& in) {
         if (!carried()) return;
@@ -151,24 +197,35 @@ struct WhipCarry {
             }
             float rt, yt;
             circle(in, &rt, &yt);
+            const float gap = std::hypot(r0 - rt, y0 - yt);
             if (tPull == 0.0f) {  // the duration is fixed at the first frame, from where the thing is then
-                const float gap = std::hypot(r0 - rt, y0 - yt);
-                pullLength = in.pullTime + std::fmin(std::fmax(gap - kPullNear, 0.0f) / kPullSpeed, kPullExtraMax);
+                if (person) pullLength = in.pullTime + std::fmin(std::fmax(gap - kPullNear, 0.0f) / kPullSpeed, kPullExtraMax);
+                else pullLength = vehiclePull(gap, in.pullTime), sweep = std::fmin(gap * kSweepPerM, kSweepMax);
+                jerked = !person;
+            } else {
+                jerked = false;
             }
             tPull += in.dt;
-            const float s = pullLength > 1e-4f ? std::fmin(tPull / pullLength, 1.0f) : 1.0f;
-            const float e = s * s * (3.0f - 2.0f * s);
-            float r = r0 + (rt - r0) * e;
-            const float y = y0 + (yt - y0) * e;
-            if (person && r > r0) r = r0;  // the web end of the yank clip starts farther out than a near ped: it is pulled in only
-            pos = {o.x + r * std::sin(a0), o.y + y, o.z + r * std::cos(a0)};
-            if (s >= 1.0f && in.phase >= 3) {
+            const float u = pullLength > 1e-4f ? std::fmin(tPull / pullLength, 1.0f) : 1.0f;
+            float r, y, a = a0;
+            if (person) {
+                const float e = u * u * (3.0f - 2.0f * u);
+                r = r0 + (rt - r0) * e, y = y0 + (yt - y0) * e;
+                if (r > r0) r = r0;  // the web end of the yank clip starts farther out than a near ped: it is pulled in only
+            } else {
+                r = r0 + (rt - r0) * hermite(u, kReel), y = y0 + (yt - y0) * hermite(u, kJerk);
+                a = a0 + kSense * sweep * smoother(u);
+            }
+            pos = {o.x + r * std::sin(a), o.y + y, o.z + r * std::cos(a)};
+            if (!person) react(in, u, tPull);
+            if (u >= 1.0f && in.phase >= 3) {
                 stage = Stage::Carry;
                 radius = r, height = y;
-                azimuth = a0;
+                azimuth = a;
                 omega = 0.0f;
                 throwing = false;
                 prevPhase = 255;
+                lean = 0.0f;
             }
         } else {
             if (in.phase == 3) {
@@ -204,7 +261,8 @@ struct WhipCarry {
             omega = in.dt > 0.0f ? adv / in.dt : 0.0f;
             pos = {o.x + radius * std::sin(azimuth), o.y + height, o.z + radius * std::cos(azimuth)};
         }
-        turn = stage == Stage::Carry ? std::fmin(std::fmax(kSense * omega, -kTurnMax), kTurnMax) : 0.0f;
+        if (stage == Stage::Carry) turn = std::fmin(std::fmax(kSense * omega, -kTurnMax), kTurnMax);
+        else if (person) turn = 0.0f;  // a vehicle's pull has its tail swing (react)
     }
 
     // Where the web holds a carried ped: the place, upright, the forward toward the hero.

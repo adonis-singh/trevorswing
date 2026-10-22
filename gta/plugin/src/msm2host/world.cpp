@@ -871,6 +871,10 @@ World::Carryable GtaWorld::carryable(int entity) {
         return {};
     }
     c.pos = toMsm2(g(ENTITY::GET_ENTITY_COORDS(entity, true)));
+    if (c.kind == Carryable::Kind::Vehicle) {
+        const Hash model = ENTITY::GET_ENTITY_MODEL(entity);
+        c.aircraft = VEHICLE::IS_THIS_MODEL_A_HELI(model) || VEHICLE::IS_THIS_MODEL_A_PLANE(model);
+    }
     return c;
 }
 
@@ -883,6 +887,9 @@ void GtaWorld::carryMove(int entity, const Vec3& to, float dt, float turn) {
     if (cross_) cross_->carryMove(entity, toGta(to), dt, turn);
 }
 
+void GtaWorld::carryLean(int entity, const Vec3& toward, float rate) {
+    if (cross_) cross_->carryLean(entity, toGta(toward), rate);
+}
 void GtaWorld::carryThrow(int entity, const Vec3& velocity) {
     if (cross_) cross_->carryThrow(entity, toGta(velocity));
 }

@@ -535,12 +535,16 @@ public:
         enum class Kind { None, Ped, Vehicle } kind = Kind::None;
         float half = 0.0f, halfHeight = 0.0f;
         Vec3 pos{};
+        bool aircraft = false;  // a helicopter or plane
     };
     virtual int aimedVehicle(const Mat4& /*camera*/, bool /*airborne*/) { return 0; }
     virtual Carryable carryable(int /*entity*/) { return {}; }
     virtual void carryTake(int /*entity*/) {}
     virtual void carryMove(int /*entity*/, const Vec3& /*to*/, float /*dt*/, float /*turn*/) {}
     virtual void carryThrow(int /*entity*/, const Vec3& /*velocity*/) {}
+    // [ours] The thing on the line reacts (whipcarry.h react / strain): its top tips toward `toward` (horizontal unit, from it to the hero) at `rate` rad/s (negative: away), on
+    // top of what carryMove gave it; called after carryMove.
+    virtual void carryLean(int /*entity*/, const Vec3& /*toward*/, float /*rate*/) {}
     virtual void carryDrop(int /*entity*/) {}
     // Volumes whose XZ disc intersects the disc (center, radius): static records plus vehicle boxes.
     virtual void gather(Vec3 center, float radius, std::vector<Volume>& out) = 0;

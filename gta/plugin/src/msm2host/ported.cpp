@@ -8208,6 +8208,11 @@ private:
         void face(const Vec3& facing, bool exact) override { o->moverFacing(facing, false, exact); }
         bool whipButtonDown() override { return o->input_->down(kActDash, true); }
         Mat4 camera() override { return o->cam_; }
+        void shake(int level) override {
+            static constexpr const char* kLevels[] = {"light", "medium", "heavy", "extreme"};
+            const uint64_t asset = msm2::assets::AssetId(std::string("configs/camerashake_explosionmedium/camerashake_meleeimpact_") + kLevels[level - 1] + ".config");
+            if (o->shakes_.has(asset)) o->shakes_.spawn(asset, false, false);
+        }
     } webWhipHooks_;
     WebWhipPerk webWhipPerk_;  // configs/equipment/skill_web_whip_pitch.config
     HostWebWhip webWhip_;  // HeroStateWebYankAndThrow: the web whip on an armed ped (kind 0x13), the web throw of an unarmed ped or a vehicle

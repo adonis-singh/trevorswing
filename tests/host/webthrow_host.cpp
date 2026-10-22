@@ -164,7 +164,16 @@ struct FloorWorld final : World {
         return {};
     }
     void carryTake(int) override { ++carryTakes; }
-    void carryMove(int, const Vec3& to, float, float) override { ++carryMoves, vehicle.pos = to; }
+    // The thing's reaction (whipcarry.h react / strain): per frame the lean rate and the turn carryMove was given, and the lean's direction.
+    struct Reaction {
+        int frame;
+        float lean, turn;
+        Vec3 toward;
+    };
+    std::vector<Reaction> reactions;
+    float lastTurn = 0.0f;
+    void carryMove(int, const Vec3& to, float, float turn) override { ++carryMoves, vehicle.pos = to, lastTurn = turn; }
+    void carryLean(int, const Vec3& toward, float rate) override { reactions.push_back({frame, rate, lastTurn, toward}); }
     void carryThrow(int, const Vec3& v) override { ++carryThrows, thrown = v, vehicleFlying = true, thrownFrame = frame; }
     void carryDrop(int) override { ++carryDrops; }
     // Other peds and vehicles of the scene (the aim's pick, throwaim.h): standing ones the test places; the vehicles' boxes are volumes with an entity.
@@ -1647,47 +1656,116 @@ int main(int argc, char** argv) {
             Check(r.frames("jump_land_idle") > 0 && !r.states.empty() && r.states.back().first == "idle", name + ": he lands after the fall and ends in the ground idle");
         }
     }
-    {  // 7. [ours] A helicopter high above (the user, 2026-10-15: "i cant really do it on helis ... they're so high up ... think about how it looks when i'm on the ground and it do that to
-       //    something so high above me"): the hero on the ground, a vehicle with a helicopter's box (half 8 m, 2 m high) `up` m above the floor and `ahead` m ahead. The pull is the state's
-       //    yank duration plus 1 / 120 s per metre past 20 m (whipcarry.h): it takes 0.6 .. 1.5 s (0.65 s from 42 m, 1.5 s from 156 m), comes down in a straight line (the distance to the circle only shrinks), at no more
-       //    than 3 m a frame (180 m/s), and then it is on the circle about the hero at his height and is thrown.
+    {  // 7. [ours] The pull of a far vehicle (the user, 2026-10-15: "i cant really do it on helis ... they're so high up"; 2026-10-22: "for heli, it coming closer is way too boring and
+       //    same-y. you put a web on it and it just moves in a straight line towards trevor at like 10 meters per second or whaetever, it feels bad"). The hero on the ground, a vehicle `up` m
+       //    above the floor and `ahead` m ahead (a helicopter's box: half 8 m, 2 m high; a car's: half 2.3 m, 0.7 m). Whipcarry.h: a jerk (the drop starts at 2.5 mean speeds), a
+       //    pendulum fall and a late reel-in, sweeping round him, in under a second from 60 m on; the thing leans toward him and swings back, a helicopter's tail swings, a car tumbles; before the
+       //    jerk the line strains. Per frame, with `trace` (argv[5]): the thing's place seen from the hero and its speed.
         struct Case {
-            float up, ahead;
+            float up, ahead, half, halfHeight;
+            bool aircraft;
+            const char* what;
         };
-        for (const Case c : {Case{30.0f, 30.0f}, Case{60.0f, 60.0f}, Case{100.0f, 120.0f}}) {
+        for (const Case c : {Case{30.0f, 30.0f, 8.0f, 2.0f, true, "helicopter"}, Case{60.0f, 60.0f, 8.0f, 2.0f, true, "helicopter"}, Case{60.0f, 80.0f, 8.0f, 2.0f, true, "helicopter"},
+                             Case{100.0f, 120.0f, 8.0f, 2.0f, true, "helicopter"}, Case{0.7f, 50.0f, 2.3f, 0.7f, false, "car"}, Case{0.7f, 10.0f, 2.3f, 0.7f, false, "car"}}) {
             FloorWorld w;
             w.hasVehicle = true;
-            w.vehicle = {World::Carryable::Kind::Vehicle, 8.0f, 2.0f, {0.0f, c.up, c.ahead}};
+            w.vehicle = {World::Carryable::Kind::Vehicle, c.half, c.halfHeight, {0.0f, c.up, c.ahead}, c.aircraft};
             Script sc{300, -1, 1100};
             const Result r = Run(argv, w, sc);
-            const std::string name = "Y held on a helicopter " + std::to_string(int(c.up)) + " m up, " + std::to_string(int(c.ahead)) + " m ahead";
+            const std::string name = std::string("Y held on a ") + c.what + " " + std::to_string(int(c.up)) + " m up, " + std::to_string(int(c.ahead)) + " m ahead";
             show(name.c_str(), r, w);
             size_t first = 0, whip = 0, frame = 0;
             for (const auto& [n, f] : r.states) {
                 if (n == "web_whip") whip = frame, first = frame + size_t(f);
                 frame += size_t(f);
             }
+            const Vec3 start{0.0f, c.up, c.ahead};
+            const auto rel = [&](size_t i) { return Vec3{r.thingPath[i].x - r.heroPath[i].x, r.thingPath[i].y - r.heroPath[i].y, r.thingPath[i].z - r.heroPath[i].z}; };
+            const auto dist = [](const Vec3& d) { return std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z); };
             int moveFrom = -1, arrive = -1;
-            float maxStep = 0.0f, grew = 0.0f;
-            float prev = 0.0f, radiusEnd = 0.0f;
             for (size_t i = whip; i < first; ++i) {
-                const Vec3 d{r.thingPath[i].x - r.heroPath[i].x, r.thingPath[i].y - r.heroPath[i].y, r.thingPath[i].z - r.heroPath[i].z};
-                const float dist = std::sqrt(d.x * d.x + d.y * d.y + d.z * d.z);
-                if (moveFrom < 0 && std::fabs(r.thingPath[i].y - c.up) > 0.05f) moveFrom = int(i - whip);
-                if (moveFrom >= 0 && arrive < 0) {
-                    grew = std::fmax(grew, dist - prev);
-                    if (i > whip + size_t(moveFrom)) maxStep = std::fmax(maxStep, std::sqrt(std::pow(r.thingPath[i].x - r.thingPath[i - 1].x, 2) + std::pow(r.thingPath[i].y - r.thingPath[i - 1].y, 2) + std::pow(r.thingPath[i].z - r.thingPath[i - 1].z, 2)));
-                    if (std::fabs(d.y) < 4.0f && std::hypot(d.x, d.z) < 11.5f) arrive = int(i - whip), radiusEnd = std::hypot(d.x, d.z);
+                if (moveFrom < 0 && dist(Vec3{r.thingPath[i].x - start.x, r.thingPath[i].y - start.y, r.thingPath[i].z - start.z}) > 0.05f) moveFrom = int(i - whip);
+                // The orbit holds its radius and height: the pull is over at the first frame after it started that neither changes by 0.15 m in a frame.
+                if (moveFrom >= 0 && arrive < 0 && i > whip + size_t(moveFrom) + 4) {
+                    const Vec3 a = rel(i), b = rel(i - 1);
+                    if (std::fabs(std::hypot(a.x, a.z) - std::hypot(b.x, b.z)) < 0.15f && std::fabs(a.y - b.y) < 0.15f) arrive = int(i - whip);
                 }
-                prev = dist;
             }
             const float seconds = moveFrom >= 0 && arrive >= 0 ? float(arrive - moveFrom) / 60.0f : -1.0f;
-            std::printf("      pull from frame +%d to +%d of web_whip: %.2f s, largest step %.2f m a frame, distance grew by at most %.3f m, ends %.2f m out\n", moveFrom, arrive, seconds, maxStep, grew, radiusEnd);
+            // The path: the speed of every frame of the pull, the largest step, the widest bow off the chord from the start to the arrival, the flattest stretch of the speed
+            // (a constant-speed segment), whether the distance to him ever grew.
+            float maxSpeed = 0.0f, bow = 0.0f, grew = 0.0f;
+            float flattest = 99.0f;
+            std::vector<float> speeds;
+            if (moveFrom >= 0 && arrive > moveFrom) {
+                const Vec3 p0 = r.thingPath[whip + size_t(moveFrom) - 1], p1 = r.thingPath[whip + size_t(arrive)];
+                const Vec3 ch{p1.x - p0.x, p1.y - p0.y, p1.z - p0.z};
+                const float cl = dist(ch);
+                for (int k = moveFrom; k <= arrive; ++k) {
+                    const size_t i = whip + size_t(k);
+                    const Vec3 st{r.thingPath[i].x - r.thingPath[i - 1].x, r.thingPath[i].y - r.thingPath[i - 1].y, r.thingPath[i].z - r.thingPath[i - 1].z};
+                    speeds.push_back(dist(st) * 60.0f);
+                    maxSpeed = std::fmax(maxSpeed, speeds.back());
+                    const Vec3 q{r.thingPath[i].x - p0.x, r.thingPath[i].y - p0.y, r.thingPath[i].z - p0.z};
+                    const Vec3 cr{q.y * ch.z - q.z * ch.y, q.z * ch.x - q.x * ch.z, q.x * ch.y - q.y * ch.x};
+                    bow = std::fmax(bow, cl > 1e-3f ? dist(cr) / cl : 0.0f);
+                    if (k > moveFrom) grew = std::fmax(grew, dist(rel(i)) - dist(rel(i - 1)));
+                }
+                // The flattest stretch: of every 15 frames (0.25 s) of the pull, the largest speed over the smallest; a constant speed is a ratio near 1.
+                flattest = 1e9f;
+                for (size_t k = 0; k + 15 <= speeds.size(); ++k) {
+                    const auto [lo, hi] = std::minmax_element(speeds.begin() + long(k), speeds.begin() + long(k) + 15);
+                    flattest = std::fmin(flattest, *hi / std::fmax(*lo, 1e-3f));
+                }
+            }
+            std::printf("      pull from frame +%d to +%d of web_whip: %.2f s, fastest %.0f m/s (%.1f m a frame), %.1f m off the chord at the widest, flattest 15 frames: top speed %.2f times the lowest, distance grew by at most %.3f m\n",
+                        moveFrom, arrive, seconds, maxSpeed, maxSpeed / 60.0f, bow, flattest, grew);
+            if (argc > 5) {
+                std::printf("        speed m/s per frame:");
+                for (const float v : speeds) std::printf(" %.0f", v);
+                std::printf("\n        place seen from him (horizontal distance, height, bearing deg) every 3rd frame:");
+                for (int k = moveFrom; k <= arrive + 6; k += 3) {
+                    const Vec3 d = rel(whip + size_t(k));
+                    std::printf(" (%.1f %.1f %.0f)", std::hypot(d.x, d.z), d.y, std::atan2(d.x, d.z) * 57.29578f);
+                }
+                std::printf("\n");
+            }
             Check(!r.threw && whip > 0, name + ": the web throw starts");
-            Check(seconds >= 0.6f && seconds <= 1.6f, name + ": the pull takes 0.6 .. 1.6 s: " + std::to_string(seconds));
-            Check(maxStep < 3.0f, name + ": at most 3 m a frame: " + std::to_string(maxStep));
-            Check(grew < 0.05f, name + ": it comes in along a line, the distance only shrinks");
+            const float away = std::hypot(c.up, c.ahead);
+            const bool far = away > 55.0f;
+            Check(far ? seconds >= 0.45f && seconds < (away < 110.0f ? 1.0f : 1.2f) : seconds >= 0.3f && seconds <= 1.1f,
+                  name + ": from the jerk to the arrival " + std::to_string(seconds) + " s" + (far ? (away < 110.0f ? " (under a second)" : " (under 1.2 s)") : ""));
+            Check(maxSpeed / 60.0f < 6.0f, name + ": at most 6 m a frame (360 m/s): " + std::to_string(maxSpeed / 60.0f));
+            if (far) {
+                Check(flattest > 1.15f, name + ": no constant-speed segment (in the flattest 0.25 s the top speed is " + std::to_string(flattest) + " times the lowest)");
+                Check(bow > 0.05f * std::hypot(c.up, c.ahead), name + ": it comes in along a curve (" + std::to_string(bow) + " m off the chord)");
+            }
+            Check(grew < 0.05f, name + ": the distance to him only shrinks");
             Check(w.carryTakes == 1 && w.carryThrows == 1, name + ": taken once, thrown once");
+            // The reaction: the lean the world was given in each frame. The line's strain before the jerk (a tremor, growing), the jerk's lean toward him and the swing back, the tail
+            // swing of an aircraft, the tumble of a car.
+            const int jerkFrame = int(whip) + moveFrom;
+            float strainEarly = 0.0f, strainLate = 0.0f, leanMax = 0.0f, turnMax = 0.0f, tumble = 0.0f, firstLean = 0.0f, toward = 1.0f;
+            for (const FloorWorld::Reaction& re : w.reactions) {
+                if (re.frame < jerkFrame - 60 && re.frame >= jerkFrame - 100) strainEarly = std::fmax(strainEarly, std::fabs(re.lean));
+                if (re.frame < jerkFrame && re.frame >= jerkFrame - 20) strainLate = std::fmax(strainLate, std::fabs(re.lean));
+                if (re.frame >= jerkFrame && re.frame <= jerkFrame + arrive - moveFrom) {
+                    leanMax = std::fmax(leanMax, std::fabs(re.lean)), turnMax = std::fmax(turnMax, std::fabs(re.turn));
+                    tumble += re.lean / 60.0f;
+                    if (firstLean == 0.0f) firstLean = re.lean;
+                    if (re.toward.z * (r.heroPath[size_t(re.frame)].z - r.thingPath[size_t(re.frame)].z) + re.toward.x * (r.heroPath[size_t(re.frame)].x - r.thingPath[size_t(re.frame)].x) < 0.0f) toward = -1.0f;
+                }
+            }
+            std::printf("      reaction: strain %.2f -> %.2f rad/s, in the pull the lean at most %.1f rad/s (first %+.1f, over it %.2f rad), tail swing at most %.1f rad/s\n", strainEarly, strainLate, leanMax, firstLean,
+                        tumble, turnMax);
+            Check(strainLate > 0.2f && strainLate > strainEarly, name + ": the line strains before the jerk, more and more (" + std::to_string(strainEarly) + " -> " + std::to_string(strainLate) + " rad/s)");
+            Check(leanMax > 3.0f && firstLean > 0.0f && toward > 0.0f, name + ": the jerk leans it toward him (" + std::to_string(leanMax) + " rad/s)");
+            if (c.aircraft) {
+                Check(turnMax > 2.0f && std::fabs(tumble) < 0.3f, name + ": its tail swings (" + std::to_string(turnMax) + " rad/s) and it comes back upright (" + std::to_string(tumble) + " rad over the pull)");
+            } else {
+                Check(tumble > 6.0f && tumble < 10.0f && turnMax == 0.0f, name + ": it tumbles end over end (" + std::to_string(tumble) + " rad over the pull, about 1.25 turns)");
+            }
         }
     }
     std::printf("webthrow_host: %s\n", g_fails ? "FAIL" : "PASS");

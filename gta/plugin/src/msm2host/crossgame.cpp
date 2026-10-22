@@ -154,6 +154,14 @@ void CrossGame::carryMove(int entity, GVec to, float dt, float turn) {
     const Vector3 p = ENTITY::GET_ENTITY_COORDS(entity, true);
     ENTITY::SET_ENTITY_VELOCITY(entity, (to.x - p.x) / dt, (to.y - p.y) / dt, (to.z - p.z) / dt);
     ENTITY::SET_ENTITY_ANGULAR_VELOCITY(entity, 0.0f, 0.0f, turn);
+    carryTurn_ = turn;
+}
+
+void CrossGame::carryLean(int entity, GVec toward, float rate) {
+    if (!ENTITY::DOES_ENTITY_EXIST(entity) || rate == 0.0f) return;
+    // Rotating about up x toward by a positive angle tips up toward `toward`; GTA's axes are right-handed, so the axis is (-toward.y, toward.x, 0). Added to the angular velocity
+    // carryMove set this frame (the turn about up).
+    ENTITY::SET_ENTITY_ANGULAR_VELOCITY(entity, -toward.y * rate, toward.x * rate, carryTurn_);
 }
 
 void CrossGame::carryThrow(int entity, GVec velocity) {

@@ -65,6 +65,7 @@ constexpr uint32_t kMeleeButton = 0x2221b6d3;  // kMelee: the perk's fast throw 
 constexpr uint32_t kSizeLarge = 2;          // MeleeInteractablePrius Size kLarge (enum 0x32b52f24), the MeleeInteractable's +0x80
 constexpr float kPi = 3.14159265f;
 constexpr float kPedHold = 0.95f;  // where the web takes a standing ped: its pelvis over its feet (the hunter's clips' standing pelvis height)
+constexpr int kJerkShake = 3, kCatchShake = 2;  // [ours] camerashake_meleeimpact heavy at the jerk of a vehicle's yank, medium at its catch on the circle
 // AllowHeroTransitionEvent and its AllowedTransitions field; the range events 0x14563e0 reads (AllowEarly, Lock, Unlock, AllowCombo transitions): as melee.cpp's window.
 constexpr uint32_t kAllowTransition = 0xad5d536a, kAllowedTransitions = 0x6b90827d;
 constexpr uint32_t kStopWebLine = 0x430d2232, kReleaseEvent = 0xa166aa82, kReleaseMarker = 0xb4549942;
@@ -408,6 +409,10 @@ struct HostWebWhip::Impl {
     }
     void carryStep(bool released) {
         if (!carry.carried()) {
+            if (what == Target::Object && carry.stage == WhipCarry::Stage::Line) {  // [ours] the line strains the thing before the jerk (whipcarry.h strain)
+                carry.strain(f->dt, f->hero, pedPos);
+                f->world->carryLean(ped, carry.toward, carry.lean);
+            }
             faceTarget(released);
             return;
         }
@@ -453,10 +458,16 @@ struct HostWebWhip::Impl {
             end = msm2::Mul(*loc, f->hero);
             in.webEnd = &end;
         }
+        const bool wasCarry = carry.stage == WhipCarry::Stage::Carry;
         carry.step(in);
+        if (what == Target::Object && carry.jerked) f->hooks->shake(kJerkShake);  // [ours] the jerk of the yank
+        if (what == Target::Object && !wasCarry && carry.stage == WhipCarry::Stage::Carry) f->hooks->shake(kCatchShake);  // and the catch on the circle
         g_webThrowLog.aimIterations = carry.aimIterations, g_webThrowLog.aimResidualDeg = carry.aimResidual * 57.29578f;
         faceTarget(false);
-        if (what == Target::Object) f->world->carryMove(ped, carry.pos, f->dt, carry.turn);
+        if (what == Target::Object) {
+            f->world->carryMove(ped, carry.pos, f->dt, carry.turn);
+            f->world->carryLean(ped, carry.toward, carry.lean);
+        }
         else if (f->guests) f->guests->carryPlace(ped, carry.holdMatrix(f->hero), g().LayerDuration(0) > 0.0f ? g().LayerTime(0) / g().LayerDuration(0) : 0.0f);
     }
     // The state ended (exit or a hand-back) with the target still on the web: a vehicle falls where it is, a ped goes back to GTA (the react node's OnAbort).
@@ -1068,7 +1079,7 @@ bool HostWebWhip::requestObject(const WebWhipFrame& fr, int entity) {
         put<uint32_t>(m.data, 0x80, 8);
         put<float>(m.data, 0x88, fr.perk ? fr.perk->holdLarge : 0.0f);
     }
-    m.carry.line(person, c.half, c.halfHeight, m.pedPos);
+    m.carry.line(person, c.half, c.halfHeight, m.pedPos, c.aircraft);
     m.relWeight = 0.0f;
     m.requested = true;
     return true;
