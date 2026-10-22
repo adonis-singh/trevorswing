@@ -9,6 +9,7 @@ Per case: the ped is spawned DIST metres ahead, Trevor taps Y 0.1 s, the ped and
   NO-REACT  the hero struck (or the ped died) and the bot host never drove the ped with a clip
   STANDS    the ped was driven by the bot host (taken) but no clip played on it for more than --stand frames in a row, or it died more than --late s after the
             last frame of a clip (the user, 2026-10-22: the ped stood, and a second later fell over with no feedback)
+  INVISIBLE the clip plays (OK by the numbers) but the ped's hands and head never move against his pelvis by --min-motion metres (combat_pedbones.csv)
   ALIVE     nothing killed it
 Writes pedreact_<n>.csv (the plugin's per-frame log of each case) to $TS_SESSION_DIR and pedreact.tsv (the lines).
 """
@@ -51,6 +52,23 @@ def start_video(path: Path) -> subprocess.Popen:
     if cap.stdout.readline().strip() != "capturing":
         raise RuntimeError("pedreact_check: the video capture did not start")
     return cap
+
+
+def pose_motion(path: Path) -> dict[int, float]:
+    """Per ped the bot host drove (combat_pedbones.csv: the bones' world places each frame of the first bot): the largest move of a hand or forearm relative to the pelvis from the
+    first row. A reaction that shows moves them by metres; a ped that stands in his pose while the clip is 'playing' by centimetres."""
+    rows = list(csv.DictReader(open(path)))
+    out: dict[int, float] = {}
+    first: dict[int, dict] = {}
+    for r in rows:
+        ped = int(r["ped"])
+        rel = {}
+        for b in ("r_fore", "r_hand", "l_fore", "l_hand", "head"):
+            rel[b] = tuple(float(r[f"{b}_{a}"]) - float(r[f"pelvis_{a}"]) for a in "xyz")
+        base = first.setdefault(ped, rel)
+        d = max(math.dist(rel[b], base[b]) for b in rel)
+        out[ped] = max(out.get(ped, 0.0), d)
+    return out
 
 
 def pick_ambient(x: float, y: float, h: float, lo: float, hi: float):
@@ -202,6 +220,8 @@ def press_and_watch(n: int, spec: str, a, out: Path, watch: list[int], note: str
     after = counters()
     rows = list(csv.DictReader(open(g.CTL / "combat.csv")))
     shutil.copy(g.CTL / "combat.csv", out / f"pedreact_{n}.csv")
+    shutil.copy(g.CTL / "combat_pedbones.csv", out / f"pedreact_{n}_pedbones.csv")
+    moved = pose_motion(g.CTL / "combat_pedbones.csv")
     delta = " ".join(f"{k.split('_', 1)[1]}={after[k] - before[k]}" for k in STATUS if after[k] - before[k])
     hero = []
     for r in rows:
@@ -254,7 +274,10 @@ def press_and_watch(n: int, spec: str, a, out: Path, watch: list[int], note: str
         else:
             verdict = "OK"
         m = models[ped]
-        lines.append({"case": spec, "ped": ped, "verdict": verdict, "taken_f": taken, "clip_f": first_clip, "dead_f": dead, "ragdoll_f": f.get("ragdoll"), "hurt_f": f.get("hurt"),
+        pm = moved.get(ped)
+        if verdict == "OK" and pm is not None and pm < a.min_motion:
+            verdict = "INVISIBLE"
+        lines.append({"pose_move_m": None if pm is None else round(pm, 2), "case": spec, "ped": ped, "verdict": verdict, "taken_f": taken, "clip_f": first_clip, "dead_f": dead, "ragdoll_f": f.get("ragdoll"), "hurt_f": f.get("hurt"),
                       "quiet_s": None if quiet is None else round(quiet, 2), "clips": ",".join(f"{fr}:{c}" for fr, c in clips[:4]), "clip_notplaying": notplay,
                       "hero": herostr, "d": delta, "type": m.get("type"), "model": m.get("model"), "health0": m.get("health"), "note": note})
     if not lines:
@@ -275,6 +298,7 @@ def main() -> None:
     ap.add_argument("--video", action="store_true", help="record each case (pedreact_N.mkv)")
     ap.add_argument("--tries", type=int, default=4, help="ambient: spots tried per case before giving up")
     ap.add_argument("--spots", default="195.0/-933.0/30.7,160.0/-985.0/30.1,230.0/-930.0/29.0,175.0/-880.0/31.0", help="ambient: where Trevor goes (X/Y/Z, comma separated)")
+    ap.add_argument("--min-motion", type=float, default=0.25, help="metres a hand, forearm or the head must move against the pelvis during the reaction, else INVISIBLE (a clip that plays on no body)")
     ap.add_argument("--late", type=float, default=0.7, help="seconds a ped may lie between its last clip frame and its death")
     a = ap.parse_args()
     a.spots = a.spots.split(",")
