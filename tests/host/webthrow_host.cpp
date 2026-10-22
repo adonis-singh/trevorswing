@@ -22,6 +22,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <fstream>
 #include <map>
 #include <stdexcept>
 #include <string>
@@ -319,6 +320,7 @@ struct Result {
     std::vector<int> impactFrames;  // the frames in which the impact manager's fire reached a ped
     float fireTime = -1.0f, fireImpact = -1.0f;  // the hero clip's time after the first of those frames, and the clip's impact time
     std::vector<std::pair<int, float>> heroClip;  // the hero's attack clip time after each frame of a move
+    std::vector<uint32_t> whipClasses;           // the hero's layer-0 classes in order through web_whip (the newest instance's class, each once in a row)
     std::vector<int> voiceFrames;                // the frames whose advance crossed a SoundEvent of the hero's clip while a synced move ran
     // The web throw's lines through the throw and after it, every live rope held or released (the user's notes on clips 05 and 06): the most at once and the most on one
     // hand, the farthest any of them ended from its target (a ped's body span, a vehicle's origin) from the first web_whip frame on, and the frames they were out.
@@ -463,6 +465,9 @@ Result Run(const char* const* argv, FloorWorld& world, const Script& sc) {
             r.states.emplace_back(last, 0);
         }
         ++r.states.back().second;
+        if (last == "web_whip")
+            if (const msm2::animgraph::Instance* top = anim.hero().Current(0))
+                if (r.whipClasses.empty() || r.whipClasses.back() != top->cls->hash()) r.whipClasses.push_back(top->cls->hash());
         if (last == "web_whip") {
             Mat4 hm{};
             hm.r[0] = {out.forward.z, 0.0f, -out.forward.x, 0.0f}, hm.r[1] = {0.0f, 1.0f, 0.0f, 0.0f}, hm.r[2] = {out.forward.x, 0.0f, out.forward.z, 0.0f};
@@ -1654,6 +1659,14 @@ int main(int argc, char** argv) {
             Check(thingMin < 2.0f, name + ": the vehicle is pulled up to his height (" + std::to_string(thingMin) + " m off at the nearest)");
             Check(w.carryTakes == 1 && w.carryThrows == 1, name + ": taken once, thrown once");
             Check(r.frames("jump_land_idle") > 0 && !r.states.empty() && r.states.back().first == "idle", name + ": he lands after the fall and ends in the ground idle");
+            // [ours] MSM2's air throw (webwhip.cpp kAir*): the air's line fire, pull and throw classes, none of the ground's; without them in the bake the ground's stay.
+            std::ifstream clips(std::string(argv[2]) + "/peter_clips.tsv");
+            bool bakedAir = false;
+            for (std::string line; std::getline(clips, line);) bakedAir = bakedAir || line.rfind("ee1c4784", 0) == 0;
+            const auto played = [&](uint32_t cls) { return std::find(r.whipClasses.begin(), r.whipClasses.end(), cls) != r.whipClasses.end(); };
+            if (bakedAir) Check(played(0xf48fd357) && played(0x367f6001) && played(0xee1c4784) && !played(0xc4e9885e) && !played(0x39908058) && !played(0x74e2cb33) && !played(0x5f20b9f2),
+                                name + ": the air's line fire, pull and throw, no ground class and no spin");
+            else Check(!played(0xee1c4784), name + ": without the air classes in the bake the ground's stay (SKIP: " + std::string(argv[2]) + " has no WebSling_ThrowDown)");
         }
     }
     {  // 7. [ours] The pull of a far vehicle (the user, 2026-10-15: "i cant really do it on helis ... they're so high up"; 2026-10-22: "for heli, it coming closer is way too boring and

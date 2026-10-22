@@ -120,6 +120,7 @@ struct WebWhipFrame {
     // The hero's anim graph (heroGraph()) and its root motion: the owner advances it (frameStart) between the state's CheckTransitions / OnEnter and its step.
     SwingAnim* anim = nullptr;
     const WebWhipPerk* perk = nullptr;  // the hero's skill; null: no perk component (the exe's default clips)
+    bool air = false;                   // [ours] the hero is off the ground at the request: the web throw is MSM2's air throw (webwhip.cpp kAir*)
 };
 
 class HostWebWhip {

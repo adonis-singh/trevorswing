@@ -4667,6 +4667,7 @@ private:
         f.hooks = &webWhipHooks_;
         f.anim = &anim_;
         f.perk = &webWhipPerk_;
+        f.air = moverFull().contactTime < 0.0f;
         return f;
     }
     // The web throw of the vehicle the camera looks at (OURS: MSM2's own request of a throwable is HTM +0x270 0x110dd50 on its L1 + R1 target;
@@ -8204,7 +8205,11 @@ private:
         }
         void moverOr(uint32_t bits) override { o->moverFull().flags2 |= bits; }
         void moverAnd(uint32_t keep) override { o->moverFull().flags2 &= keep; }
-        void move(const Vec3& disp) override { o->disp_ = disp; }
+        // [ours] The hero hangs through a move made in the air (whipHang_): the air throw's clips carry vertical root motion (aggro_airattack_sling_toss: 0.5 m down), which the hang drops.
+        void move(const Vec3& disp) override {
+            o->disp_ = disp;
+            if (o->whipHang_) o->disp_.y = 0.0f;
+        }
         void face(const Vec3& facing, bool exact) override { o->moverFacing(facing, false, exact); }
         bool whipButtonDown() override { return o->input_->down(kActDash, true); }
         Mat4 camera() override { return o->cam_; }

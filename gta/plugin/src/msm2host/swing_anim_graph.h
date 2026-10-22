@@ -142,6 +142,7 @@ public:
     msm2::anim::SwingAnimSelectState& selection() override { return select_; }
     void tag(uint32_t key, uint32_t value) override { graph_.SetTag(key, value); }
     msm2::animgraph::Graph& heroGraph() override { return graph_; }
+    bool hasBakedClass(uint32_t cls) const override { return baked_.all().count(cls) != 0; }
     int32_t heroDefaultAttitude() const override { return defaultAttitude_; }
     const msm2::abilitylock::MoveAbilities& heroMoveAbilities() const override { return moves_; }
     const msm2::state::DodgeConfig& heroDodgeConfig() const override { return dodge_; }

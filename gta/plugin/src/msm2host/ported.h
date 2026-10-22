@@ -66,6 +66,8 @@ public:
     virtual void tag(uint32_t key, uint32_t value) = 0;
     // The hero graph runtime (HostLaunch requests, probes and reads its instances and clip events).
     virtual msm2::animgraph::Graph& heroGraph() = 0;
+    // The layer-0 class has a baked clip (anim/bake_classes.py): a state that takes an optional class of ours (webwhip.cpp's air throw) asks first; fakes answer yes.
+    virtual bool hasBakedClass(uint32_t /*cls*/) const { return true; }
     // UniqueHeroConfig +0x550, consumed by Hero::Attitude through 0x107e0a0.
     virtual int32_t heroDefaultAttitude() const = 0;
     // HeroCharacterData +0x170 (CharacterOptions.Abilities.MoveAbilities) of the hero's character, which the
