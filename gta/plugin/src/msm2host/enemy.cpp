@@ -1386,6 +1386,22 @@ void HostEnemies::genericDeath(Bot& b, const EnemyHero& hero, float height) {
     b.phase = Bot::Phase::Ragdoll;
 }
 
+// [ours] The one-hit rule (AGENTS.md: "every hit should be a finisher") against MSM2's reaction to a hit that does not kill: a bot that is MOVING when the hero's strike joins gets the
+// react graph's knock back node (React_Knockback: a stagger of 1.8 or 3.6 s on its feet, the take's bot then fights on), where a standing one gets the knock down. The host's bot is
+// dead to MSM2 from the hit on (World::pedDoomed) and goes down only when its reaction ends: GTA's ragdoll and death then, with no feedback, 2 to 4 s after a kick it stood through
+// (the user, 2026-10-22: "they stood normally and then a second later just fell over"; pedreact_check.py: every wandering, walking and fleeing ped of eight). A dead bot gets MSM2's
+// own death animation (the ported DeathAnim: the knock down of a melee hit), which goes down with the hit.
+bool HostEnemies::doomedStagger(Bot& b, const msm2::wam::GraphNode& node, const EnemyHero& hero, const msm2::bot::ReactContext& ctx) {
+    if (!world_->pedDoomed(b.ped)) return false;
+    if (node.cls != msm2::wam::Crc32Name("BotReactKnockbackNodeDef") && node.cls != msm2::wam::Crc32Name("BotReactGenericNodeDef") &&
+        node.cls != msm2::wam::Crc32Name("BotReactStunnedNodeDef"))
+        return false;
+    ++staggerCuts_;
+    ++picks_[node.cls];
+    if (!deathAnim(b, hero, ctx)) genericDeath(b, hero, ctx.at<float>(msm2::bot::ReactContext::kHeight));
+    return true;
+}
+
 namespace {
 // The frame's root motion on the bot's own basis, and its turn: the next frame's motion is in the turned basis (QuatToMat(root q) * frame).
 // STAND-IN for BotStateBase's vf18 0x32e8260 (not ported).
@@ -2338,9 +2354,9 @@ void HostEnemies::pause(int ped, float duration) {
 }
 
 std::string HostEnemies::status() const {
-    char head[260];
-    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_replays=%d enemy_responses=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",
-                  starts_, joins_, misses_, unreacted_, ragdolls_, clipReplays_, responses_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
+    char head[300];
+    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_replays=%d enemy_responses=%d enemy_staggercuts=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",
+                  starts_, joins_, misses_, unreacted_, ragdolls_, clipReplays_, responses_, staggerCuts_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
                   hero_.guests.size());
     std::string s = " enemy_deathanims=" + std::to_string(deathAnims_) + " enemy_generic=" + std::to_string(genericGround_) + "/" + std::to_string(genericAir_) + " enemy_wallflops=" + std::to_string(wallFlops_) + " enemy_picks=";
     for (const auto& [cls, n] : picks_) {
@@ -2519,7 +2535,8 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     genericDeath(b, hero, ctx.at<float>(msm2::bot::ReactContext::kHeight));
                 }
             } else if (r.attack) {
-                startReaction(b, *r.attack, hero);
+                if (doomedStagger(b, *r.attack, hero, ctx)) joinedNow = b.phase == Bot::Phase::HitReact;  // the death animation asked for its share of the hit pause, as the generic branch's
+                else startReaction(b, *r.attack, hero);
             } else {
                 none = true;
             }
@@ -2657,7 +2674,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                     ++responses_;
                     b.phase = Bot::Phase::Done;
                 } else if (after.attack) {
-                    startReaction(b, *after.attack, hero, atRelease);
+                    if (!doomedStagger(b, *after.attack, hero, ctx)) startReaction(b, *after.attack, hero, atRelease);
                 } else if (b.airborne) {
                     b.phase = Bot::Phase::Ragdoll;  // an air reaction without a follow-up: the fall is GTA's
                 } else {
