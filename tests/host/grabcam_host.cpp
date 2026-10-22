@@ -141,10 +141,29 @@ int main() {
             most = std::fmax(most, Dist3(p.position, last.position)), smallest = std::fmin(smallest, p.back);
             last = p;
         }
-        Check(most <= kPullInSpeed / 60.0f + 0.05f, "held short by a wall the camera moves at most " + std::to_string(most * 60.0f) + " m/s");
+        Check(most <= 25.0f / 60.0f + 0.05f, "held short by a wall the camera moves at most " + std::to_string(most * 60.0f) + " m/s (25)");
         Check(last.back < 0.5f * backFor(s, bearing(s.hero, s.thing, 0.0f), kMaxBack), "and ends well inside the wanted place (" + std::to_string(last.back) + " m)");
         const Pose need = aim(last.position, last.yaw, points(s));
         Check(last.fov >= need.fov * 0.97f || last.fov >= kMaxFov * 0.97f, "the lens widens to hold both (" + std::to_string(last.fov * 57.3f) + " degrees, the framing needs " + std::to_string(need.fov * 57.3f) + ")");
+    }
+    {  // 7b. The subject changes at once (a car's camera, then a helicopter's size: 11 m back to 21 m): the camera comes by its spring, not in one frame and not instantly late.
+        Subject s = Car(50.0f);
+        Camera cam;
+        cam.begin(s, 0.0f);
+        for (int i = 0; i < 60; ++i) cam.frame(s, 1.0f / 60.0f, nullptr);
+        const float before = cam.pose().back;
+        s = Heli(60, 80);
+        Pose last = cam.pose();
+        float most = 0.0f;
+        int settled = -1;
+        for (int i = 0; i < 600; ++i) {
+            const Pose& p = cam.frame(s, 1.0f / 60.0f, nullptr);
+            most = std::fmax(most, Dist3(p.position, last.position));
+            if (settled < 0 && std::fabs(p.back - 21.3f) < 0.5f) settled = i;
+            last = p;
+        }
+        Check(before < 13.0f && most < 0.4f, "a subject that needs ten metres more: the camera's largest step is " + std::to_string(most) + " m a frame (from " + std::to_string(before) + " m back)");
+        Check(settled >= 40 && settled < 400, "and it arrives in " + std::to_string(settled) + " frames: not at once, not never");
     }
     {  // 8. The shot: blended in from the player's camera, held, handed back once with the last view.
         const Subject s = Heli(60, 80);
