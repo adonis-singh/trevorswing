@@ -140,6 +140,14 @@ public:
     int carriedPed() const;
     // The vehicle of the requested or running web throw of an object; 0: none.
     int carriedObject() const;
+    // [ours] The vehicle's web throw as the camera sees it (grabcam.h): the orbit it will be swung on round the hero (its centre's distance and height over his origin: the
+    // pose's, once the pull is over, else the least the vehicle's size allows) and whether it has been let go. false: no vehicle on the web.
+    struct CarryView {
+        int entity = 0;
+        float half = 0.0f, halfHeight = 0.0f, circle = 0.0f, orbitY = 0.0f;
+        bool aircraft = false, released = false;
+    };
+    bool carryView(CarryView* out) const;
     void enter(const WebWhipFrame& f);
     // CheckTransitions 0x12a2a90: true when it took a transition (through the hooks).
     bool check(const WebWhipFrame& f);
