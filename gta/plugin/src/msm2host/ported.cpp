@@ -1545,6 +1545,7 @@ private:
         s.thing = c.kind == World::Carryable::Kind::None ? lastGrabThing_ : c.pos;
         lastGrabThing_ = s.thing;
         s.half = grabbed_.half, s.halfH = grabbed_.halfHeight, s.circle = grabbed_.circle, s.orbitY = grabbed_.orbitY;
+        s.stick = std::fabs(pad_.rx) > 0.15f ? pad_.rx : 0.0f;
         const Vec3 fwd = xyz(camFollow_.r[2]);
         const float followYaw = std::atan2(fwd.x, fwd.z);
         if (!grabShot_.active()) {
@@ -8277,7 +8278,8 @@ private:
         }
         void face(const Vec3& facing, bool exact) override { o->moverFacing(facing, false, exact); }
         bool whipButtonDown() override { return o->input_->down(kActDash, true); }
-        Mat4 camera() override { return o->cam_; }
+        // The hero reads the camera actor's matrix (cameraRemoveEffects), the player's follow camera; the web throw aims where the shown camera looks, which is the grab camera's while it is on (grabcam.h).
+        Mat4 camera() override { return o->grabShot_.active() ? o->grabShot_.aimMatrix() : o->cam_; }
         void shake(int level) override {
             static constexpr const char* kLevels[] = {"light", "medium", "heavy", "extreme"};
             const uint64_t asset = msm2::assets::AssetId(std::string("configs/camerashake_explosionmedium/camerashake_meleeimpact_") + kLevels[level - 1] + ".config");

@@ -165,6 +165,25 @@ int main() {
         Check(before < 13.0f && most < 0.4f, "a subject that needs ten metres more: the camera's largest step is " + std::to_string(most) + " m a frame (from " + std::to_string(before) + " m back)");
         Check(settled >= 40 && settled < 400, "and it arrives in " + std::to_string(settled) + " frames: not at once, not never");
     }
+    {  // 7c. The right stick turns the camera about him at kTurnRate, at most kMaxTurn off the thing's bearing, and the lens and aim follow (the thing stays in the picture within the turn's range).
+        Subject s = Heli(60, 80);
+        Camera cam;
+        cam.begin(s, 0.0f);
+        const float yaw0 = cam.pose().yaw;
+        s.stick = 1.0f;
+        float most = 0.0f, lastYaw = yaw0;
+        for (int i = 0; i < 20; ++i) {
+            const Pose& p = cam.frame(s, 1.0f / 60.0f, nullptr);
+            most = std::fmax(most, std::fabs(p.yaw - lastYaw)), lastYaw = p.yaw;
+        }
+        Check(std::fabs((yaw0 - cam.pose().yaw) - 40.0f * kPi / 180.0f * 20.0f / 60.0f) < 0.02f && most <= 40.0f * kPi / 180.0f / 60.0f + 1e-4f, "the stick to the right turns the camera at 40 degrees a second (" + std::to_string((yaw0 - cam.pose().yaw) * 57.3f) + " degrees in 20 frames)");
+        for (int i = 0; i < 300; ++i) cam.frame(s, 1.0f / 60.0f, nullptr);
+        Check(std::fabs((yaw0 - cam.pose().yaw) - 25.0f * kPi / 180.0f) < 0.01f, "and no further than 25 degrees off the thing's bearing (" + std::to_string((yaw0 - cam.pose().yaw) * 57.3f) + ")");
+        Check(In(Project(cam.pose(), s.thing)) && In(Project(cam.pose(), {0, 0.9f, 0})), "with the camera turned the whole way, Trevor and the helicopter are still in the picture");
+        s.stick = -1.0f;
+        for (int i = 0; i < 600; ++i) cam.frame(s, 1.0f / 60.0f, nullptr);
+        Check(std::fabs((cam.pose().yaw - yaw0) - 25.0f * kPi / 180.0f) < 0.01f, "the other way too");
+    }
     {  // 8. The shot: blended in from the player's camera, held, handed back once with the last view.
         const Subject s = Heli(60, 80);
         Mat4 follow = matrixOf({0, 1.5f, -4.5f}, 0.0f, 0.6f);

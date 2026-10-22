@@ -38,6 +38,7 @@ constexpr float kPreferredFov = 60.0f * kPi / 180.0f, kMinFov = 38.0f * kPi / 18
 constexpr float kMargin = 3.0f * kPi / 180.0f;      // between a subject and the picture's edge, each side
 constexpr float kBackOmega = 2.5f, kPitchOmega = 5.0f, kFovOmega = 4.0f;  // 1/s: the springs
 constexpr float kPullInSpeed = 25.0f, kReleaseSpeed = 8.0f;  // m/s: the camera held short by the world moves in this fast, and out this fast
+constexpr float kTurnRate = 40.0f * kPi / 180.0f, kMaxTurn = 25.0f * kPi / 180.0f;  // the right stick turns the camera (and so the throw, throwaim.h) this fast, at most this far off the thing's bearing
 constexpr float kBlendIn = 0.7f, kBlendOut = 0.9f;  // s: from the player's camera to this, and back (the camera system's blend)
 constexpr float kLead = 0.35f;                      // the share of the blend in by which the aim and the lens have arrived
 constexpr double kHoldAfterRelease = 0.35;           // s: the camera keeps the thing in the picture this long after it is let go
@@ -50,6 +51,7 @@ struct Subject {
     float halfH = 1.0f;   // and its half height
     float circle = 0.0f;  // the radius of the orbit round him it will be swung on (its centre's distance); 0: none
     float orbitY = 0.0f;  // the height of its centre on the orbit over his feet
+    float stick = 0.0f;   // the right stick's x this frame (-1 .. 1, right positive): turns the camera about him
 };
 
 struct Pose {
@@ -173,7 +175,8 @@ public:
     // `followYaw`: the player's camera yaw, the bearing when the thing is overhead.
     void begin(const Subject& s, float followYaw) {
         phase_ = Phase::Hold;
-        yaw_ = bearing(s.hero, s.thing, followYaw);
+        base_ = yaw_ = bearing(s.hero, s.thing, followYaw);
+        offset_ = 0.0f;
         const float back = backFor(s, yaw_, kMaxBack);
         back_.reset(back), effective_ = back, held_ = false;
         const Pose p = aim(eyeAt(s, yaw_, back, heightFor(back)), yaw_, points(s));
@@ -185,6 +188,9 @@ public:
     // One frame. `clear(from, to)`: the fraction of the segment from the hero's chest to the camera's wanted place that the world leaves free (1: all of it).
     using Clear = std::function<float(const Vec3&, const Vec3&)>;
     const Pose& frame(const Subject& s, float dt, const Clear& clear) {
+        // The player's camera turn: the camera goes round him (the thing is thrown where the camera looks: the aim is his).
+        offset_ = clampf(offset_ - s.stick * kTurnRate * dt, -kMaxTurn, kMaxTurn);  // MSM2's yaw is atan2(x, z): the stick to the right turns it down
+        yaw_ = base_ + offset_;
         const float want = backFor(s, yaw_, kMaxBack);
         back_.step(want, kBackOmega, dt);
         const Vec3 chest{s.hero.x, s.hero.y + kChestHeight, s.hero.z};
@@ -213,7 +219,7 @@ private:
         return p;
     }
     Phase phase_ = Phase::Off;
-    float yaw_ = 0.0f, effective_ = 0.0f;
+    float yaw_ = 0.0f, base_ = 0.0f, offset_ = 0.0f, effective_ = 0.0f;
     bool held_ = false;  // the world held the camera short last frame
     Spring back_, pitch_, fov_;
     Pose pose_;
@@ -229,6 +235,8 @@ public:
     float fov() const { return shown_.fov; }  // horizontal, radians (the camera system's)
     const Pose& pose() const { return camera_.pose(); }
     float weight() const { return weight_; }
+    // The camera's own aim (its place, yaw and pitch as the springs have them): where the player looks, which the throw goes along (throwaim.h), whatever the blend shows.
+    Mat4 aimMatrix() const { return matrixOf(camera_.pose().position, camera_.pose().yaw, camera_.pose().pitch); }
 
     void begin(const Subject& s, const Mat4& followView, float followFov, float followYaw) {
         camera_.begin(s, followYaw);
