@@ -1567,6 +1567,7 @@ private:
             return grabClear_ = len > 1e-3f ? std::max(hits[0].dist - 0.5f, 0.0f) / len : 1.0f;
         };
         grabShot_.frame(s, dt, clear, cam_, lens);
+        if (frame_ % 20 == 0) std::fprintf(stderr, "GRABCAM frame %d back %.1f fov %.1f half %.1f halfH %.1f circle %.1f orbitY %.1f thing %.1f %.1f %.1f hero %.1f %.1f %.1f dist %.1f clear %.2f\n", int(frame_), grabShot_.pose().back, grabShot_.pose().fov * 57.3f, s.half, s.halfH, s.circle, s.orbitY, s.thing.x, s.thing.y, s.thing.z, s.hero.x, s.hero.y, s.hero.z, length(s.thing - s.hero), grabClear_);
         cam_ = grabShot_.view();  // also the frame that ends it
         lens = grabShot_.fov();
     }
