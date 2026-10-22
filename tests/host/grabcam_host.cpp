@@ -143,6 +143,14 @@ int main() {
         }
         Check(most <= 25.0f / 60.0f + 0.05f, "held short by a wall the camera moves at most " + std::to_string(most * 60.0f) + " m/s (25)");
         Check(last.back < 0.5f * backFor(s, bearing(s.hero, s.thing, 0.0f), kMaxBack), "and ends well inside the wanted place (" + std::to_string(last.back) + " m)");
+        // What swings round him still passes clear of the camera: held 8 m back inside the orbit (radius 11.7) the camera is raised so the helicopter goes under it.
+        float nearest = 1e9f;
+        const Subject on = Heli(3.0f, 11.7f);
+        for (int k = 0; k < 360; k += 5) {
+            const float a = float(k) * kPi / 180.0f;
+            nearest = std::fmin(nearest, Dist3(last.position, {on.circle * std::sin(a), on.orbitY, on.circle * std::cos(a)}));
+        }
+        Check(nearest >= 6.0f && last.position.y > 8.0f, "held short by the wall the camera is raised to " + std::to_string(last.position.y) + " m and the orbit's centre never comes nearer than " + std::to_string(nearest) + " m");
         const Pose need = aim(last.position, last.yaw, points(s));
         Check(last.fov >= need.fov * 0.97f || last.fov >= kMaxFov * 0.97f, "the lens widens to hold both (" + std::to_string(last.fov * 57.3f) + " degrees, the framing needs " + std::to_string(need.fov * 57.3f) + ")");
     }

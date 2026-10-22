@@ -37,6 +37,7 @@ constexpr float kHeroHeight = 1.9f, kChestHeight = 1.3f;  // the head and the ch
 constexpr float kPreferredFov = 60.0f * kPi / 180.0f, kMinFov = 38.0f * kPi / 180.0f, kMaxFov = 80.0f * kPi / 180.0f;  // vertical
 constexpr float kMargin = 3.0f * kPi / 180.0f;      // between a subject and the picture's edge, each side
 constexpr float kBackOmega = 2.5f, kPitchOmega = 5.0f, kFovOmega = 4.0f;  // 1/s: the springs
+constexpr float kShortLift = 0.8f, kMaxLift = 14.0f, kLiftSpeed = 10.0f;  // held short of the orbit's room by a wall the camera goes up instead: 0.8 m a metre short, at most 14 m, 10 m/s, so what swings round him passes under it
 constexpr float kPullInSpeed = 25.0f, kReleaseSpeed = 8.0f;  // m/s: the camera held short by the world moves in this fast, and out this fast
 constexpr float kTurnRate = 40.0f * kPi / 180.0f, kMaxTurn = 25.0f * kPi / 180.0f;  // the right stick turns the camera (and so the throw, throwaim.h) this fast, at most this far off the thing's bearing
 constexpr float kBlendIn = 0.7f, kBlendOut = 0.9f;  // s: from the player's camera to this, and back (the camera system's blend)
@@ -178,7 +179,7 @@ public:
         base_ = yaw_ = bearing(s.hero, s.thing, followYaw);
         offset_ = 0.0f;
         const float back = backFor(s, yaw_, kMaxBack);
-        back_.reset(back), effective_ = back, held_ = false;
+        back_.reset(back), effective_ = back, held_ = false, lift_ = 0.0f;
         const Pose p = aim(eyeAt(s, yaw_, back, heightFor(back)), yaw_, points(s));
         pitch_.reset(p.pitch), fov_.reset(clampf(p.fov, kMinFov, kMaxFov));
         pose_ = compose(s);
@@ -194,13 +195,15 @@ public:
         const float want = backFor(s, yaw_, kMaxBack);
         back_.step(want, kBackOmega, dt);
         const Vec3 chest{s.hero.x, s.hero.y + kChestHeight, s.hero.z};
-        const float cap = clear ? std::max(back_.x * clamp01(clear(chest, eyeAt(s, yaw_, back_.x, heightFor(back_.x)))), 1.0f) : kMaxBack;
+        const float cap = clear ? std::max(back_.x * clamp01(clear(chest, eyeAt(s, yaw_, back_.x, heightFor(back_.x) + lift_))), 1.0f) : kMaxBack;
         const float target = std::min(back_.x, cap);
         // The world holds the camera short at most kPullInSpeed in; once it lets go the camera goes out at kReleaseSpeed until it is where its spring is; else it is the spring's.
         if (target < effective_) effective_ = std::max(target, effective_ - kPullInSpeed * dt);
         else if (held_) effective_ = std::min(target, effective_ + kReleaseSpeed * dt);
         else effective_ = target;
         held_ = effective_ < back_.x - 0.01f;
+        const float room = std::max(kMinBack, s.circle + 0.5f * s.half + kOrbitClear) - effective_;
+        lift_ += clampf(clampf(kShortLift * room, 0.0f, kMaxLift) - lift_, -kLiftSpeed * dt, kLiftSpeed * dt);
         pose_ = compose(s);
         const Pose need = aim(pose_.position, yaw_, points(s));
         pitch_.step(need.pitch, kPitchOmega, dt);
@@ -214,13 +217,14 @@ private:
     Pose compose(const Subject& s) const {
         Pose p;
         p.back = effective_;
-        p.position = eyeAt(s, yaw_, effective_, heightFor(effective_));
+        p.position = eyeAt(s, yaw_, effective_, heightFor(effective_) + lift_);
         p.yaw = yaw_, p.pitch = pitch_.x, p.fov = fov_.x;
         return p;
     }
     Phase phase_ = Phase::Off;
     float yaw_ = 0.0f, base_ = 0.0f, offset_ = 0.0f, effective_ = 0.0f;
     bool held_ = false;  // the world held the camera short last frame
+    float lift_ = 0.0f;  // metres the camera is raised for want of room (kShortLift)
     Spring back_, pitch_, fov_;
     Pose pose_;
 };
