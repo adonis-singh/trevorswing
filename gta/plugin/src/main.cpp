@@ -1043,12 +1043,18 @@ void handle(long id, const std::vector<std::string>& a) {
         reply(id, "ok", entityDesc(e) + " pos=" + fmtv(v3(ENTITY::GET_ENTITY_COORDS(e, true))) +
                             " vel=" + fmtv(v3(ENTITY::GET_ENTITY_VELOCITY(e))));
     } else if (c == "pedwatch") {
-        // pedwatch ped: the frame and what the harness needs to see a ped's fate (combat_check-style sessions, pedreact_check.py)
+        // pedwatch ped...: the frame and what the harness needs to see a ped's fate (pedreact_check.py). The first ped's values as words, then all=ped:health:dead:ragdoll;...
         Ped e = n(a, 1);
+        std::string all;
+        for (size_t i = 1; i < a.size(); ++i) {
+            const Ped q = n(a, i);
+            all += fmt("%s%d:%d:%d:%d", i > 1 ? ";" : "", q, ENTITY::DOES_ENTITY_EXIST(q) ? ENTITY::GET_ENTITY_HEALTH(q) : -1, PED::IS_PED_DEAD_OR_DYING(q, true) ? 1 : 0,
+                       PED::IS_PED_RAGDOLL(q) ? 1 : 0);
+        }
         reply(id, "ok",
-              fmt("frame=%d health=%d dead=%d ragdoll=%d type=%d model=0x%08X speed=%.2f scenario=%d", MISC::GET_FRAME_COUNT(), ENTITY::GET_ENTITY_HEALTH(e),
+              fmt("frame=%d health=%d dead=%d ragdoll=%d type=%d model=0x%08X speed=%.2f scenario=%d all=", MISC::GET_FRAME_COUNT(), ENTITY::GET_ENTITY_HEALTH(e),
                   PED::IS_PED_DEAD_OR_DYING(e, true) ? 1 : 0, PED::IS_PED_RAGDOLL(e) ? 1 : 0, PED::GET_PED_TYPE(e), uint32_t(ENTITY::GET_ENTITY_MODEL(e)),
-                  ENTITY::GET_ENTITY_SPEED(e), PED::IS_PED_USING_ANY_SCENARIO(e) ? 1 : 0));
+                  ENTITY::GET_ENTITY_SPEED(e), PED::IS_PED_USING_ANY_SCENARIO(e) ? 1 : 0) + all);
     } else if (c == "cam") {
         if (a.at(1) == "off") {
             CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
