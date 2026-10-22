@@ -357,6 +357,39 @@ int main(int argc, char** argv) {
                 }
                 std::printf("      on the web end (within 0.35 m: the pose is one step behind the carry's): %d of %zu web_whip frames, the longest run %d, the largest step of the ped on it %.2f m, last distance %.2f\n", onEnd, last - first, longest, biggestStep, lastDist);
                 Check(arrived && longest >= 40, name + ": the ped hangs on the pose's web end through the throw clip (longest run " + std::to_string(longest) + " frames)");
+                // The line from his right hand to the person, past the first 0.25 m, against his torso (pelvis - chest - head): the clip's own clearance is 0.29 m at the least; before
+                // this the ped went round him on a level ring and the line crossed his body for a quarter of the throw (roof_ped, 15 of 106 frames within 0.2 m).
+                {
+                    const auto minus = [](const Vec3& a, const Vec3& b) { return Vec3{a.x - b.x, a.y - b.y, a.z - b.z}; };
+                    const auto dotp = [](const Vec3& a, const Vec3& b) { return a.x * b.x + a.y * b.y + a.z * b.z; };
+                    const auto between = [&](const Vec3& p0, const Vec3& p1, const Vec3& q0, const Vec3& q1) {  // the closest approach of two segments, sampled
+                        float best = 1e9f;
+                        for (int k = 0; k <= 20; ++k) {
+                            const float a = float(k) / 20.0f;
+                            const Vec3 P{p0.x + (p1.x - p0.x) * a, p0.y + (p1.y - p0.y) * a, p0.z + (p1.z - p0.z) * a};
+                            const Vec3 d = minus(q1, q0);
+                            const float l = dotp(d, d), t = l > 0.0f ? std::fmin(std::fmax(dotp(minus(P, q0), d) / l, 0.0f), 1.0f) : 0.0f;
+                            const Vec3 Q{q0.x + d.x * t, q0.y + d.y * t, q0.z + d.z * t};
+                            best = std::fmin(best, std::sqrt(dotp(minus(P, Q), minus(P, Q))));
+                        }
+                        return best;
+                    };
+                    float clear = 1e9f;
+                    int judged = 0;
+                    for (size_t i = first; i < last && i < r.ropeLog.size() && i < r.animFrames.size(); ++i) {
+                        const Result::AnimFrame& a = r.animFrames[i];
+                        const Vec3 ped{r.ropeLog[i].ped.x, r.ropeLog[i].ped.y + 0.95f, r.ropeLog[i].ped.z};
+                        const Vec3 d = minus(ped, a.webStartR);
+                        const float len = std::sqrt(dotp(d, d));
+                        if (len < 0.5f || std::sqrt(dotp(minus(ped, a.webEndR), minus(ped, a.webEndR))) > 0.35f) continue;  // the line on the web end only
+                        const Vec3 u{d.x / len, d.y / len, d.z / len};
+                        const Vec3 p0{a.webStartR.x + u.x * 0.25f, a.webStartR.y + u.y * 0.25f, a.webStartR.z + u.z * 0.25f}, p1 = ped;
+                        clear = std::fmin(clear, std::fmin(between(p0, p1, a.pelvisW, a.chestW), between(p0, p1, a.chestW, a.headW)));
+                        ++judged;
+                    }
+                    std::printf("      the hand's line against his torso while the ped is on the web end: %d frames, the closest %.2f m\n", judged, clear);
+                    Check(judged >= 40 && clear >= 0.15f, name + ": the line from his hand to the person clears his torso (closest " + std::to_string(clear) + " m over " + std::to_string(judged) + " frames)");
+                }
                 Check(biggestStep < 0.6f, name + ": and moves with it, without a step (largest " + std::to_string(biggestStep) + " m a frame)");
             } else {
                 std::printf("      SKIP the air classes: %s has no WebSling_ThrowDown / _Intro (bake them: anim/bake_classes.py)\n", argv[2]);
