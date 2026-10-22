@@ -10,6 +10,7 @@ Per case: the ped is spawned DIST metres ahead, Trevor taps Y 0.1 s, the ped and
   STANDS    the ped was driven by the bot host (taken) but no clip played on it for more than --stand frames in a row, or it died more than --late s after the
             last frame of a clip (the user, 2026-10-22: the ped stood, and a second later fell over with no feedback)
   INVISIBLE the clip plays (OK by the numbers) but the ped's hands and head never move against his pelvis by --min-motion metres (combat_pedbones.csv)
+  STAGGERS  the ped plays a reaction but stays on his feet (head over his pelvis) for more than --stagger seconds before he goes down: MSM2's knock back stagger of a ped the hit has killed
   ALIVE     nothing killed it
 Writes pedreact_<n>.csv (the plugin's per-frame log of each case) to $TS_SESSION_DIR and pedreact.tsv (the lines).
 """
@@ -52,6 +53,18 @@ def start_video(path: Path) -> subprocess.Popen:
     if cap.stdout.readline().strip() != "capturing":
         raise RuntimeError("pedreact_check: the video capture did not start")
     return cap
+
+
+def upright_frames(path: Path) -> dict[int, tuple[int, int]]:
+    """Per ped the bot host drove (combat_pedbones.csv): the first and last frame in which his head is more than 0.45 m above his pelvis (he stands or staggers on his feet)
+    after the first row; (-1, -1) when he never does. A ped kicked down is not upright again, one that staggers for seconds is (the user, 2026-10-22)."""
+    out: dict[int, tuple[int, int]] = {}
+    for r in csv.DictReader(open(path)):
+        ped = int(r["ped"])
+        if float(r["head_z"]) - float(r["pelvis_z"]) > 0.45:
+            a, _ = out.get(ped, (int(r["frame"]), 0))
+            out[ped] = (a, int(r["frame"]))
+    return out
 
 
 def pose_motion(path: Path) -> dict[int, float]:
@@ -230,6 +243,7 @@ def press_and_watch(n: int, spec: str, a, out: Path, watch: list[int], note: str
     shutil.copy(g.CTL / "combat.csv", out / f"pedreact_{n}.csv")
     shutil.copy(g.CTL / "combat_pedbones.csv", out / f"pedreact_{n}_pedbones.csv")
     moved = pose_motion(g.CTL / "combat_pedbones.csv")
+    upright = upright_frames(g.CTL / "combat_pedbones.csv")
     delta = " ".join(f"{k.split('_', 1)[1]}={after[k] - before[k]}" for k in STATUS if after[k] - before[k])
     hero = []
     for r in rows:
@@ -285,7 +299,14 @@ def press_and_watch(n: int, spec: str, a, out: Path, watch: list[int], note: str
         pm = moved.get(ped)
         if verdict == "OK" and pm is not None and pm < a.min_motion:
             verdict = "INVISIBLE"
-        lines.append({"pose_move_m": None if pm is None else round(pm, 2), "case": spec, "ped": ped, "verdict": verdict, "taken_f": taken, "clip_f": first_clip, "dead_f": dead, "ragdoll_f": f.get("ragdoll"), "hurt_f": f.get("hurt"),
+        # seconds the ped is on his feet from the clip's first frame to the last frame he is upright before he goes down
+        up = upright.get(ped)
+        upright_s = None
+        if up is not None and first_clip is not None:
+            upright_s = round((up[1] - pf - first_clip) / 60.0, 2)
+        if verdict == "OK" and upright_s is not None and upright_s > a.stagger:
+            verdict = "STAGGERS"
+        lines.append({"upright_s": upright_s, "pose_move_m": None if pm is None else round(pm, 2), "case": spec, "ped": ped, "verdict": verdict, "taken_f": taken, "clip_f": first_clip, "dead_f": dead, "ragdoll_f": f.get("ragdoll"), "hurt_f": f.get("hurt"),
                       "quiet_s": None if quiet is None else round(quiet, 2), "clips": ",".join(f"{fr}:{c}" for fr, c in clips[:4]), "clip_notplaying": notplay,
                       "hero": herostr, "d": delta, "type": m.get("type"), "model": m.get("model"), "health0": m.get("health"), "note": note})
     if not lines:
@@ -308,6 +329,7 @@ def main() -> None:
     ap.add_argument("--tries", type=int, default=4, help="ambient: spots tried per case before giving up")
     ap.add_argument("--spots", default="195.0/-933.0/30.7,160.0/-985.0/30.1,230.0/-930.0/29.0,175.0/-880.0/31.0", help="ambient: where Trevor goes (X/Y/Z, comma separated)")
     ap.add_argument("--min-motion", type=float, default=0.25, help="metres a hand, forearm or the head must move against the pelvis during the reaction, else INVISIBLE (a clip that plays on no body)")
+    ap.add_argument("--stagger", type=float, default=1.2, help="seconds a hit ped may stay on his feet after the reaction's first frame, else STAGGERS (the user, 2026-10-22: he stood, then fell over)")
     ap.add_argument("--late", type=float, default=0.7, help="seconds a ped may lie between its last clip frame and its death")
     a = ap.parse_args()
     a.spots = a.spots.split(",")
