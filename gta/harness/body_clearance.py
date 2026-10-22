@@ -4,7 +4,7 @@
   body_clearance.py SESSION_DIR [--trial 1] [--state web_whip] [--csv out.csv]
   body_clearance.py --ctl                      (the live combat*.csv in the control directory)
 
-Each body is capsules between the logged bones (BONES below: radii in metres, a torso a hand's width wider than a limb); the clearance of a frame is the smallest gap between any capsule of the
+Each body is capsules between the logged bones (CAPSULES below, the same radii as msm2host/bodyclear.h: metres); the clearance of a frame is the smallest gap between any capsule of the
 ped and any of the hero's (negative: the surfaces overlap, by that depth). Also the per-frame step of the ped's pelvis. Prints the frames of the host state (default web_whip) where the clearance
 is under --min, the worst frame, and the largest step. A person that never visibly goes through him has a clearance of at least 0 m on every frame (docs/log/claude-airbody.md).
 """
@@ -19,11 +19,11 @@ import numpy as np
 # (from, to, radius): a capsule over the segment between two logged bones. The torso's are the widest; the head is the segment neck-head with the skull's radius at the far end (a
 # sphere at the head bone).
 CAPSULES = [
-    ("pelvis", "spine0", 0.17), ("spine0", "chest", 0.18), ("chest", "neck", 0.15), ("neck", "head", 0.10), ("head", "head", 0.13),
-    ("chest", "r_clav", 0.07), ("r_clav", "r_upper", 0.07), ("r_upper", "r_fore", 0.06), ("r_fore", "r_hand", 0.05),
-    ("chest", "l_clav", 0.07), ("l_clav", "l_upper", 0.07), ("l_upper", "l_fore", 0.06), ("l_fore", "l_hand", 0.05),
-    ("pelvis", "r_thigh", 0.11), ("r_thigh", "r_calf", 0.09), ("r_calf", "r_foot", 0.07), ("r_foot", "r_toe", 0.05),
-    ("pelvis", "l_thigh", 0.11), ("l_thigh", "l_calf", 0.09), ("l_calf", "l_foot", 0.07), ("l_foot", "l_toe", 0.05),
+    ("pelvis", "spine0", 0.17), ("spine0", "chest", 0.18), ("chest", "neck", 0.15), ("neck", "head", 0.10), ("head", "head_top", 0.12),
+    ("chest", "r_clav", 0.08), ("r_clav", "r_upper", 0.07), ("r_upper", "r_fore", 0.06), ("r_fore", "r_hand", 0.05), ("r_hand", "r_hand_tip", 0.05),
+    ("chest", "l_clav", 0.08), ("l_clav", "l_upper", 0.07), ("l_upper", "l_fore", 0.06), ("l_fore", "l_hand", 0.05), ("l_hand", "l_hand_tip", 0.05),
+    ("pelvis", "r_thigh", 0.11), ("r_thigh", "r_calf", 0.10), ("r_calf", "r_foot", 0.07), ("r_foot", "r_toe", 0.06),
+    ("pelvis", "l_thigh", 0.11), ("l_thigh", "l_calf", 0.10), ("l_calf", "l_foot", 0.07), ("l_foot", "l_toe", 0.06),
 ]
 NAMES = ["pelvis", "chest", "head", "r_upper", "r_fore", "r_hand", "l_upper", "l_fore", "l_hand", "neck", "r_clav", "l_clav", "spine0", "r_thigh", "r_calf", "r_foot", "r_toe", "l_thigh", "l_calf", "l_foot", "l_toe"]
 
@@ -53,8 +53,18 @@ def segment_distance(p0, p1, q0, q1):
     return float(np.linalg.norm((p0 + d1 * s) - (q0 + d2 * t)))
 
 
+def extend(a, b, by):
+    d = b - a
+    n = float(np.linalg.norm(d))
+    return b + d * (by / n) if n > 1e-5 else b
+
+
 def bones(row, prefix):
-    return {n: np.array([float(row[f"{prefix}{n}_{c}"]) for c in "xyz"]) for n in NAMES}
+    out = {n: np.array([float(row[f"{prefix}{n}_{c}"]) for c in "xyz"]) for n in NAMES}
+    out["head_top"] = extend(out["neck"], out["head"], 0.20)  # bodyclear.h: kHeadTop, kHandTip
+    out["r_hand_tip"] = extend(out["r_fore"], out["r_hand"], 0.15)
+    out["l_hand_tip"] = extend(out["l_fore"], out["l_hand"], 0.15)
+    return out
 
 
 def clearance(ped, hero):
