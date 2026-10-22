@@ -138,6 +138,9 @@ public:
     bool webPoint(Vec3* at, bool* attached) const;
     // The ped of the requested or running web throw (the line fire's exit asks before the state is entered); 0: none.
     int carriedPed() const;
+    // [ours] The requested or running web throw is the air throw of a ped (webwhip.cpp kAir*): a two-handed one, MSM2's ThrowDown_Fire fires a line from each hand (StartWebLineEvent
+    // kBothHands); the strike's line is the right hand's, Ported adds the left hand's (HostWebStrike::startLine).
+    bool airPerson() const;
     // The vehicle of the requested or running web throw of an object; 0: none.
     int carriedObject() const;
     // [ours] The vehicle's web throw as the camera sees it (grabcam.h): the orbit it will be swung on round the hero (its centre's distance and height over his origin: the

@@ -401,6 +401,60 @@ int main(int argc, char** argv) {
                     Check(judged >= 40 && clear >= 0.15f, name + ": the line from his hand to the person clears his torso (closest " + std::to_string(clear) + " m over " + std::to_string(judged) + " frames)");
                 }
                 Check(biggestStep < 0.6f, name + ": and moves with it, without a step (largest " + std::to_string(biggestStep) + " m a frame)");
+                // [ours] The pull (whipcarry.h endPullEase, webwhip.cpp kAirYankSlow; the user, 2026-10-22, on clip 20 v3: "the guy comes close too uniformly and too fast ... slow it down
+                // just a tiny bit"): the person comes up the web in 0.35 .. 0.6 s by his distance (0.4 s from any, a smoothstep, before), picking up over the first third and gliding in, not at an even speed,
+                // and is on the web end when the throw clip is on top, as before (within 0.20 s before and 0.10 s after; its YankAndThrowAttachEvent is 0.2 s in).
+                {
+                    std::vector<float> dist, rel;  // the ped's pelvis to the pose's web end by frame, and his speed against the end's (m/s), to the first frame he is within kOnEnd of it
+                    size_t arrivedAt = 0;
+                    Vec3 prevPed{}, prevEnd{};
+                    for (size_t i = first; i < last && i < r.ropeLog.size() && i < r.animFrames.size(); ++i) {
+                        const Vec3 b = {r.ropeLog[i].ped.x, r.ropeLog[i].ped.y + 0.95f, r.ropeLog[i].ped.z}, e = r.animFrames[i].webEndR;
+                        dist.push_back(std::hypot(std::hypot(b.x - e.x, b.y - e.y), b.z - e.z));
+                        rel.push_back(i == first ? 0.0f : std::hypot(std::hypot((b.x - prevPed.x) - (e.x - prevEnd.x), (b.y - prevPed.y) - (e.y - prevEnd.y)), (b.z - prevPed.z) - (e.z - prevEnd.z)) * 60.0f);
+                        prevPed = b, prevEnd = e;
+                        if (dist.back() < kOnEnd) {
+                            arrivedAt = i - first;
+                            break;
+                        }
+                    }
+                    float peak = 0.0f, tail = 0.0f, sum = 0.0f;
+                    size_t peakAt = 0;
+                    for (size_t i = 1; i < rel.size(); ++i) {
+                        sum += rel[i];
+                        if (rel[i] > peak) peak = rel[i], peakAt = i;
+                        if (i + 4 >= rel.size()) tail = std::fmax(tail, rel[i]);
+                    }
+                    const float seconds = float(arrivedAt) / 60.0f, mean = arrivedAt ? sum / float(arrivedAt) : 0.0f;
+                    const float afterThrow = float(int(arrivedAt) - firstAirThrow) / 60.0f;
+                    std::printf("      the pull: %.3f s to within %.2f m of the web end (frame +%zu) from %.1f m, his speed against the end's: mean %.0f m/s, peak %.0f m/s (%.2f times the mean) at %.0f%% of the way in time, the last 4 frames at most %.0f m/s; the throw clip is on top from +%d, he is on the end %.3f s after\n",
+                                seconds, kOnEnd, arrivedAt, dist.empty() ? 0.0f : dist.front(), mean, peak, mean > 0.0f ? peak / mean : 0.0f, arrivedAt ? 100.0f * float(peakAt) / float(arrivedAt) : 0.0f, tail, firstAirThrow, afterThrow);
+                    Check(arrivedAt > 0 && seconds >= 0.35f && seconds <= 0.60f, name + ": the pull takes " + std::to_string(seconds) + " s to within kOnEnd (0.35 .. 0.60; it was 0.36 s)");
+                    Check(mean > 0.0f && peak > 1.5f * mean && peak < 2.3f * mean && peakAt < arrivedAt * 0.45f, name + ": the pull picks up and then glides: the peak " + std::to_string(mean > 0.0f ? peak / mean : 0.0f) + " times the mean at " + std::to_string(arrivedAt ? float(peakAt) / float(arrivedAt) : 0.0f) + " of the way");
+                    Check(tail < 0.40f * peak, name + ": and arrives gliding (the last 4 frames at most " + std::to_string(tail) + " m/s against a peak of " + std::to_string(peak) + ")");
+                    Check(firstAirThrow >= 0 && afterThrow >= -0.20f && afterThrow <= 0.10f, name + ": he is on the web end by the time the throw clip is on top, within 0.2 s before and 0.1 s after (" + std::to_string(afterThrow) + " s)");
+                }
+                // [ours] Two hands, two lines (MSM2's ThrowDown_Fire is StartWebLineEvent kBothHands): through the throw clip a live line leaves each hand's slot (1 the right, 0 the left) and
+                // ends on the person.
+                {
+                    int both = 0, right = 0, left = 0;
+                    float farthest = 0.0f;
+                    for (size_t i = first; i < last && i < r.ropeLog.size() && i < r.animFrames.size(); ++i) {
+                        if (i < first + 40) continue;  // the pull is over: the lines are long and the ped is on the web end
+                        bool l0 = false, l1 = false;
+                        for (const auto& rope : r.ropeLog[i].ropes) {
+                            if (rope.released) continue;
+                            const Vec3 ped = r.ropeLog[i].ped, f = rope.far;
+                            const float d = std::hypot(std::hypot(f.x - ped.x, f.y - 0.95f - ped.y), f.z - ped.z);
+                            if (d > 1.5f) continue;
+                            farthest = std::fmax(farthest, d);
+                            (rope.slot == 1 ? l1 : l0) = true;
+                        }
+                        right += l1, left += l0, both += l0 && l1;
+                    }
+                    std::printf("      the lines on the person from +40: right hand %d frames, left hand %d, both %d (the farthest end %.2f m from his pelvis)\n", right, left, both, farthest);
+                    Check(both >= 25, name + ": a line from each hand to the person through the throw clip (" + std::to_string(both) + " frames with both)");
+                }
                 // [ours] The person's body never goes through his (bodyclear.h; the user, 2026-10-22: "it just goes through trevor"): the capsules of the two bodies, the person's as the
                 // host shows him, keep a gap through the pull, the carry and the throw. The first frames of the pull (the ped far below) are not close to him at all.
                 {

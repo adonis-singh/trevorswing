@@ -4751,6 +4751,9 @@ private:
         camTarget_.stateChange();
         hostMover_.actor = xf_;
         webWhip_.enter(webWhipFrameIn());
+        // [ours] The air throw of a ped is two-handed (MSM2's ThrowDown_Fire fires kBothHands, WebYank_Intro_2H raises both arms): the strike's line is the right hand's, the left hand's
+        // is fired on the same manager as the arms come up, to the same ped.
+        if (strikeLinesKept_ && webWhip_.airPerson()) webStrike_.startLine(webStrikeFrameIn(), 2);
         animAdvance();
         webWhip_.step(webWhipFrameIn());
     }

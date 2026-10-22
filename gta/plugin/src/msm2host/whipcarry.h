@@ -57,9 +57,11 @@ struct WhipCarry {
     static constexpr float kStrainHz = 7.0f, kStrainAmp = 0.10f, kStrainAmpCar = 0.05f, kStrainRise = 1.2f;
     // OURS: the bearing (atan2(x, z) seen from the hero) falls through the pose's sweep: from the front to the hero's left (+x to -x), as the target goes on the circle.
     static constexpr float kSense = -1.0f;
-    // OURS: the air throw's person is on the web end by the time the throw clip's loop starts (the intro is 7 frames, the clip's first quarter second brings the web end to the
-    // front): its pull takes at most kEndPullMax seconds, whatever the state's yank duration (0.86 s from 25 m).
-    static constexpr float kEndPullMax = 0.40f;
+    // OURS: the air throw's person (the user, 2026-10-22, on clip 20 v3: "the guy comes close too uniformly and too fast ... slow it down just a tiny bit"; it was 0.40 s from any distance,
+    // a smoothstep): his pull takes kEndPullBase + kEndPullPerM seconds a metre of the gap, between kEndPullMin and kEndPullMax (0.60 s from 40 m, 0.49 s from 25 m, 0.36 s from 8 m),
+    // and its speed is endPullEase's: it picks up over the first third and glides in. The state's yank duration (webwhip.cpp kAirYankSlow) is lengthened with it, so the intro clip and the
+    // throw phase come after him as they did; the throw clip attaches him 0.2 s into itself (YankAndThrowAttachEvent) and he is on the web end by then.
+    static constexpr float kEndPullBase = 0.30f, kEndPullPerM = 0.0075f, kEndPullMin = 0.35f, kEndPullMax = 0.60f;
     static constexpr float kOmegaMax = 24.0f;  // rad/s: the fastest the circle is run to meet the aim at the release (a spin at 3 loops a second is 18.8)
     static constexpr float kTwoPi = 6.2831853f;
 
@@ -164,6 +166,9 @@ struct WhipCarry {
 
     // The vehicle's pull (ours, the header's Pull): its duration from its distance to the circle, `stateTime` the state's yank duration for the near ones.
     static float vehiclePull(float gap, float stateTime) { return gap > kPullNear ? std::fmin(std::fmax(kYankBase + gap / kYankPerM, 0.45f), kYankMax) : stateTime; }
+    // The air throw's pull (OURS, the header's Carry): position 6u^2 - 8u^3 + 3u^4 on the time u, its speed 12 u (1-u)^2 times the mean: rest at the start, the peak (1.78 times the
+    // mean) a third of the way, a long glide to rest at the web end.
+    static float endPullEase(float u) { return u * u * (6.0f + u * (-8.0f + 3.0f * u)); }
     static float smoother(float u) { return u * u * u * (u * (6.0f * u - 15.0f) + 10.0f); }
     // A cubic Hermite from 0 to 1 whose slope at 0 is `slope` and at 1 is 0 (slope 0 is the smoothstep; 2.5: a jerk at the start, a soft arrival).
     static float hermite(float u, float slope) { return u * (slope + u * (3.0f - 2.0f * slope + u * (slope - 2.0f))); }
@@ -213,7 +218,7 @@ struct WhipCarry {
             if (tPull == 0.0f) {  // the duration is fixed at the first frame, from where the thing is then
                 if (person) {
                     pullLength = in.pullTime + std::fmin(std::fmax(gap - kPullNear, 0.0f) / kPullSpeed, kPullExtraMax);
-                    if (followEnd) pullLength = std::fmin(pullLength, kEndPullMax);
+                    if (followEnd) pullLength = std::fmin(std::fmax(kEndPullBase + gap * kEndPullPerM, kEndPullMin), kEndPullMax);
                 } else {
                     pullLength = vehiclePull(gap, in.pullTime), sweep = std::fmin(gap * kSweepPerM, kSweepMax);
                 }
@@ -234,7 +239,7 @@ struct WhipCarry {
             }
             pos = {o.x + r * std::sin(a), o.y + y, o.z + r * std::cos(a)};
             if (onEnd) {  // the pull's end is the live web end: it goes on there, where the clip puts it, without a step
-                const float e = u * u * (3.0f - 2.0f * u);
+                const float e = endPullEase(u);
                 const Vec3 end{in.webEnd->r[3].x, in.webEnd->r[3].y, in.webEnd->r[3].z};
                 pos = {start.x + (end.x - start.x) * e, start.y + (end.y - start.y) * e, start.z + (end.z - start.z) * e};
             }

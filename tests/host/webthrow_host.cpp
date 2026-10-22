@@ -1550,6 +1550,62 @@ int main(int argc, char** argv) {
             Check(gap > 2.0f, "releaseHeading, radius " + std::to_string(radius).substr(0, 3) + ": it differs from the hero's heading to the point (the rig works)");
         }
     }
+    {  // WhipCarry's air-throw pull of a person (OURS, whipcarry.h; the user, 2026-10-22, on clip 20 v3: "the guy comes close too uniformly and too fast ... slow it down just a tiny bit"): its
+       // duration from the gap (0.60 s at most, it was 0.40 s from any gap), its speed picking up over the first third and gliding in, on the live web end without a step.
+        const auto pull = [](float gap, float endMoves, float* seconds, float* peakAt, float* peakRatio, float* lastTenth, float* worstStep) {
+            WhipCarry c;
+            c.line(true, 0.3f, 0.9f, {0.0f, -gap, 0.0f}, false, 6.2831853f);
+            c.followEnd = true;
+            c.attach({0.0f, -gap, 0.0f});
+            Mat4 end{};
+            end.r[0] = {1, 0, 0, 0}, end.r[1] = {0, 1, 0, 0}, end.r[2] = {0, 0, 1, 0};
+            WhipCarry::In in;
+            in.dt = 1.0f / 120.0f;
+            in.hero.r[0] = {1, 0, 0, 0}, in.hero.r[1] = {0, 1, 0, 0}, in.hero.r[2] = {0, 0, 1, 0}, in.hero.r[3] = {0, 0, 0, 1};
+            in.phase = 2;
+            in.pullTime = 0.45f;
+            in.webEnd = &end;
+            float prev = gap, peak = 0.0f, t = 0.0f, mean = 0.0f;
+            std::vector<float> speed;
+            Vec3 prevPos = c.pos;
+            *worstStep = 0.0f;
+            for (int i = 0; i < 400 && c.stage == WhipCarry::Stage::Pull; ++i) {
+                end.r[3] = {0.0f + float(i) * endMoves, 1.5f, 1.0f};  // the clip's web end drifts sideways at endMoves per frame
+                c.step(in);
+                t += in.dt;
+                const float d = std::hypot(std::hypot(c.pos.x - end.r[3].x, c.pos.y - end.r[3].y), c.pos.z - end.r[3].z);
+                speed.push_back((prev - d) / in.dt);
+                prev = d;
+                *worstStep = std::fmax(*worstStep, std::hypot(std::hypot(c.pos.x - prevPos.x, c.pos.y - prevPos.y), c.pos.z - prevPos.z));
+                prevPos = c.pos;
+                if (c.tPull >= c.pullLength) break;
+            }
+            *seconds = c.pullLength;
+            size_t at = 0;
+            for (size_t i = 0; i < speed.size(); ++i)
+                if (speed[i] > peak) peak = speed[i], at = i;
+            for (float v : speed) mean += v;
+            mean /= float(speed.size());
+            *peakAt = float(at) / float(speed.size()), *peakRatio = peak / mean;
+            float last = 0.0f;
+            for (size_t i = speed.size() - speed.size() / 10; i < speed.size(); ++i) last = std::fmax(last, speed[i]);
+            *lastTenth = last / peak;
+            (void)t;
+        };
+        for (const float gap : {8.0f, 25.0f, 40.0f, 80.0f}) {
+            float seconds, peakAt, ratio, lastTenth, step;
+            pull(gap, 0.0f, &seconds, &peakAt, &ratio, &lastTenth, &step);
+            std::printf("      air throw pull from %.0f m: %.3f s, the peak %.2f times the mean at %.0f%% of the time, the last tenth of the time at most %.0f%% of the peak, the largest step %.2f m a 120th of a second\n", gap, seconds, ratio, peakAt * 100.0f, lastTenth * 100.0f, step);
+            Check(seconds >= 0.35f && seconds <= 0.60f && (gap < 30.0f || seconds >= 0.5f), "air throw pull from " + std::to_string(int(gap)) + " m: " + std::to_string(seconds) + " s (0.35 .. 0.60, 0.5 and over from far)");
+            Check(peakAt > 0.2f && peakAt < 0.45f && ratio > 1.6f && ratio < 2.4f, "air throw pull from " + std::to_string(int(gap)) + " m: it picks up (the peak " + std::to_string(ratio) + " times the mean at " + std::to_string(peakAt) + " of the time)");
+            Check(lastTenth < 0.1f, "air throw pull from " + std::to_string(int(gap)) + " m: it glides in (the last tenth of the time at " + std::to_string(lastTenth) + " of the peak)");
+        }
+        float seconds, peakAt, ratio, lastTenth, step;
+        pull(25.0f, 0.02f, &seconds, &peakAt, &ratio, &lastTenth, &step);
+        const float most = 1.15f * (16.0f / 9.0f * 27.0f / seconds + 0.02f * 120.0f) / 120.0f;  // the ease's peak speed over a 27 m gap, and the web end's own, a 120th of a second
+        Check(step < most, "air throw pull from 25 m with the web end moving: the largest step " + std::to_string(step) + " m a 120th of a second (under " + std::to_string(most) + ": the ease's peak and the end's own)");
+        Check(WhipCarry::endPullEase(0.0f) == 0.0f && std::fabs(WhipCarry::endPullEase(1.0f) - 1.0f) < 1e-6f, "air throw pull: the ease runs from 0 to 1");
+    }
     for (const AimCase& c : aimCases) {
         FloorWorld w;
         (c.kind ? w.hasVehicle : w.hasPed) = true;

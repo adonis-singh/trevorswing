@@ -1244,6 +1244,16 @@ void HostWebStrike::clipEvent(const WebStrikeFrame& f, const ag::ClipEvent& ev) 
     m.purge();
 }
 
+void HostWebStrike::startLine(const WebStrikeFrame& f, uint32_t hand) {
+    Impl& m = *m_;
+    m.f = &f;
+    if (!m.mgrLive) return;
+    wl::WebLineEvent e{};
+    e.hand = hand;
+    wl::StartWebLine(m.mgr, e, m);
+    m.purge();
+}
+
 void HostWebStrike::lineBatch(const WebStrikeFrame& f) {
     Impl& m = *m_;
     m.f = &f;
