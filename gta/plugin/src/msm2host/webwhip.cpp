@@ -76,6 +76,7 @@ constexpr uint32_t kGroundLine = 0xc4e9885e, kGroundYank = 0x39908058, kGroundTh
 constexpr int kJerkShake = 3, kCatchShake = 2;  // [ours] camerashake_meleeimpact heavy at the jerk of a vehicle's yank, medium at its catch on the circle
 // AllowHeroTransitionEvent and its AllowedTransitions field; the range events 0x14563e0 reads (AllowEarly, Lock, Unlock, AllowCombo transitions): as melee.cpp's window.
 constexpr uint32_t kAllowTransition = 0xad5d536a, kAllowedTransitions = 0x6b90827d;
+constexpr float kAirYankSlow = 1.5f;  // [ours] the air throw of a person: its yank takes this many times the install's duration (a ped 8 m away: the phase before the throw 0.17 s to 0.26 s)
 constexpr uint32_t kStopWebLine = 0x430d2232, kReleaseEvent = 0xa166aa82, kReleaseMarker = 0xb4549942;
 constexpr uint32_t kRangeEvents[4] = {0x3bff28c9, 0x74afcc3f, 0xcfa2c928, 0x07eff416};
 constexpr uint32_t kStanceDefault = 0x28320e0e;  // the ground stance's hash (HeroStateWebYankAndThrow's data +0x64 default)
@@ -1077,6 +1078,8 @@ bool HostWebWhip::webPoint(Vec3* at, bool* attached) const {
 
 int HostWebWhip::carriedPed() const { return (m_->active || m_->requested) && m_->what == Impl::Target::Person ? m_->ped : 0; }
 
+bool HostWebWhip::airPerson() const { return (m_->active || m_->requested) && m_->what == Impl::Target::Person && m_->air; }
+
 int HostWebWhip::carriedObject() const { return (m_->active || m_->requested) && m_->what == Impl::Target::Object ? m_->ped : 0; }
 
 bool HostWebWhip::carryView(CarryView* out) const {
@@ -1190,6 +1193,9 @@ void HostWebWhip::enter(const WebWhipFrame& fr) {
     st::AtlOnEnter(m.l, m.data, m.gRun, re);
     st::AtOnEnter(m.p, m.data, m.gProc, pe);
     if (m.air && m.what != Impl::Target::Weapon) put<float>(m.p.b, 0x37c, 1.0f);  // [ours] the air throw's clips at their own speed: the whip's flag brought the perk's rate scale
+    // [ours] The air throw's yank of a person takes kAirYankSlow times as long as the install's duration (the speed word +0x378 scales the duration and the clip time it ends at, +0x370):
+    // the intro clip and the throw phase follow the slower pull (WhipCarry::kEndPullBase).
+    if (m.air && m.what == Impl::Target::Person) put<float>(m.p.b, 0x378, ld<float>(m.p.b, 0x378) * kAirYankSlow);
 }
 
 bool HostWebWhip::check(const WebWhipFrame& fr) {

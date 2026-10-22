@@ -120,6 +120,8 @@ public:
     // A clip event of the hero graph's last advance (StartWebLineEvent / StopWebLineEvent for the line's manager).
     void clipEvent(const WebStrikeFrame& f, const msm2::animgraph::ClipEvent& ev);
     void lineBatch(const WebStrikeFrame& f);  // WebShooterLine 0x1033490 on the strike's lines
+    // [ours] A StartWebLineEvent of the given HandType (0 default, 1 right, 2 left, 3 both) on the kept manager, as a clip would send it (0x1032d90): the air throw's second hand.
+    void startLine(const WebStrikeFrame& f, uint32_t hand);
     bool active() const;
     bool flight() const;  // in HeroStateTraversalStrikeFlight (else HeroStateWebLineFire)
     const char* stateName() const;
