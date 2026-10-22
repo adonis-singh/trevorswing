@@ -391,6 +391,7 @@ public:
         yankWebFight_.o = this;
         yankWeb_.onePerHand(true);
         camClips_ = FinisherCameraClips(dynamic_cast<FinisherAnim&>(anim).installArchives().dir());
+        cineWebs_->setPathOf([this](uint64_t id) { return camClips_.heroPathOf(id); });
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
         bodyTun_ = loadHeroBodyTuning(tuningDir + "herobody.tshb");
         loadThreatTuning(tuningDir + "threat.tsth", threatTun_);
@@ -7795,6 +7796,15 @@ private:
             return true;
         }
         bool bone(uint32_t handle, uint32_t joint, Vec3* pos) override {
+            if (handle == heroHandle()) {
+                // WebLineLocationWebEndJoints: the hero's own LF_ / RT_webEnd joint on the pose the clip posed (the clip authors where the strand ends).
+                if (joint != msm2::assets::NameHash("LF_webEnd") && joint != msm2::assets::NameHash("RT_webEnd")) return false;
+                const auto m = o->anim_.posedJoint(joint);
+                if (!m) return false;
+                const Mat4 w = msm2::Mul(*m, o->xf_);
+                *pos = {w.r[3].x, w.r[3].y, w.r[3].z};
+                return true;
+            }
             int ped = o->wam_->pedOf(handle);
             if (!ped) {
                 const auto it = o->ropePeds_.find(handle);

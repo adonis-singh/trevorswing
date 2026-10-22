@@ -20,6 +20,13 @@
 //    off the root is hosted the same way: Kill_Air_To_Ground_v1's two set UseJointLocatorRotation with no locator, which is the root again.
 //  - THE END. The strand goes when the hero's move ends (MSM2: the state change, at once) or two frames after its hero clip stopped being the playing
 //    one (0x3bd960's count at entry +0x70); MSM2 also ends it when the prop's own driver ends, which with the hero's phase is the same moment.
+//  - PROP WEBS (Kill_v6, Kill_v14's kick_flip_webpull). Their hero clip has AnimPropActionEvents (kAttachLocator, PropName Prop_WebLine1 / 2) instead of
+//    AnimSpawnActorEvents: MSM2 attaches a prop of the hero's PropConfig and plays a clip `<move>_web1 / _web2 / _webl / _webr` on it (which prop and how was not read:
+//    docs/re/melee-weblines.md 10.3). The clips pose the same strand model as the cine webs'; the host spawns a cine web at the event with that clip, so each event takes the sibling
+//    clip that starts to show its strand nearest the event's time (the clip's strand is folded into the hand before; Kill_v6: Prop_WebLine1 0.153 s takes `_webr` shown from 0.30 s,
+//    Prop_WebLine2 0.800 s takes `_webl` from 0.83 s). The clip is played at the hero clip's TIME, not its phase: `_webl` is 4.633 s for a 3.967 s hero clip, and only the
+//    time puts its near end on the hero's hand to 1 mm (data/scratch/claude-pedreact/handfit.py, docs/log/claude-pedreact.md). The align is the cine web's (prop_web_1.actor's).
+//    The strand goes with the move, as the cine web does.
 //  - No blend out for the guests MSM2 has in the set 0x9f57530 (SyncedAnimPropAlign vf11 0x36a5560): GTA's peds are none of them.
 // MSM2 space; call inside GameMxcsr.
 #pragma once
@@ -45,7 +52,16 @@ struct CineWebSpawn {
     std::string actor;    // the prop actor's asset path
     uint32_t driver = 0;  // the DriverName's hash (a class of the prop's animset); 0: the hero's own driver
     bool hosted = true;   // false: the event names a LocatorOrJoint or clears MatchParentTiming (no hero finisher's does)
+    // OURS (prop webs, below): the strand's clip asset when the spawn is an AnimPropActionEvent's, played at the hero clip's own time (not its phase).
+    uint64_t clipAsset = 0;
 };
+
+// One AnimPropActionEvent of a hero clip that attaches a web line prop (ActionType kAttachLocator, PropName Prop_WebLine1 / 2: Kill_v6, Kill_v14's kick_flip_webpull).
+struct PropWebEvent {
+    float time = 0.0f;  // seconds on the hero clip's clock
+    std::string name;
+};
+std::vector<PropWebEvent> PropWebEventsOf(std::span<const uint8_t> clipAsset);
 
 // The cine web spawns of one hero clip asset (as Archives::Extract returns it), by time.
 std::vector<CineWebSpawn> CineWebSpawnsOf(std::span<const uint8_t> clipAsset);
@@ -85,8 +101,10 @@ public:
     ~HostCineWebs();
     // A new traversal, or a hand-back: no strand.
     void reset();
-    // The cine web spawns of the hero clips, by asset id (read on first use).
+    // The cine web spawns of the hero clips, by asset id (read on first use), and the prop webs of their AnimPropActionEvents (propWebsOf).
     std::vector<CineWebSpawn> spawnsOf(const std::vector<uint64_t>& heroClipAssets);
+    // The install path of a hero clip asset (the move's sibling clips `<stem>_web1`, `_web2`, `_webl`, `_webr` are found beside it); without one no prop web is hosted.
+    void setPathOf(std::function<std::string(uint64_t)> pathOf);
     // The spawns of the clips the hero plays (replaces the last list; the clock restarts).
     void setSpawns(std::vector<CineWebSpawn> spawns);
     // The frame of the hero's melee move: its clip's class (the driver of a spawn that names none), clock and phase. The spawns whose time the clock has

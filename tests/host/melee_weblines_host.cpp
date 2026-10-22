@@ -53,6 +53,11 @@ struct FakeFight final : MeleeWebFight {
         return true;
     }
     bool bone(uint32_t h, uint32_t joint, Vec3* p) override {
+        if (h == kHero) {  // the hero's own web end joints (WebLineLocationWebEndJoints)
+            if (joint == msm2::assets::NameHash("LF_webEnd")) return *p = {0.30f, 1.50f, 0.50f}, true;
+            if (joint == msm2::assets::NameHash("RT_webEnd")) return *p = {-0.30f, 1.40f, 0.60f}, true;
+            return false;
+        }
         if (h != kPed) return false;
         if (joint == msm2::assets::NameHash("igLoc_head")) return *p = {ped.r[3].x, 1.6f, ped.r[3].z}, true;
         if (joint == msm2::assets::NameHash("igLoc_chest")) return *p = {ped.r[3].x, 1.3f, ped.r[3].z}, true;
@@ -156,6 +161,7 @@ Run Play(const msm2::assets::Archives& archives, const std::string& clip, FakeFi
 
 int FrameOf(float time) { return int(std::ceil(time / kDt - 1e-3f)); }
 bool Near(float a, float b, float eps = 2e-3f) { return std::fabs(a - b) <= eps; }
+float Apart(const Vec3& a, const Vec3& b);
 
 void Decode(const msm2::assets::Archives& archives) {
     {
@@ -192,6 +198,22 @@ void Decode(const msm2::assets::Archives& archives) {
               "Kill_Air_To_Ground_v1: prop_web_1 at 0.103 s and prop_web_2 at 0.105 s, no driver named (the hero's)");
     }
     Check(CineWebSpawnsOf(archives.Extract(kDir + "combat/aggro_kill_v25_spiderman.animclip")).empty(), "Kill_v25's hero clip spawns no cine web");
+    {
+        // Kill_v13 (launch_slam): lines to the hero's own web end joints, hosted (they were skipped); Kill_v6 / Kill_v14 (kick_flip_webpull): AnimPropActionEvents.
+        const auto ev = MeleeWebEventsOf(archives.Extract(kDir + "combat/aggro_kill_launch_slam_spiderman.animclip"));
+        const float want[6] = {0.100f, 0.400f, 1.762f, 1.800f, 2.315f, 2.333f};
+        bool ok = ev.size() == 6;
+        for (size_t i = 0; ok && i < 6; ++i) ok = Near(ev[i].time, want[i], 3e-3f) && ev[i].hosted;
+        ok = ok && ev[0].start && !ev[1].start && ev[2].start && ev[3].start && ev[0].line.hand == 2 && ev[2].line.hand == 1 && ev[3].line.hand == 2 &&
+             ev[0].line.location_type == msm2::webline::kLocationWebEndJoints;
+        Check(ok, "Kill_v13: launch_slam's six events (left hand 0.100 s, stop 0.400 s, right 1.762 s, left 1.800 s, stops 2.315 / 2.333 s) are WebLineLocationWebEndJoints, all hosted");
+        const auto v6 = PropWebEventsOf(archives.Extract(kDir + "aggro_kill_hit_webwhip_spiderman.animclip"));
+        Check(v6.size() == 2 && Near(v6[0].time, 0.153f) && Near(v6[1].time, 0.800f) && v6[0].name == "Prop_WebLine1" && v6[1].name == "Prop_WebLine2",
+              "Kill_v6: AnimPropActionEvents Prop_WebLine1 at 0.153 s and Prop_WebLine2 at 0.800 s");
+        const auto v14 = PropWebEventsOf(archives.Extract(kDir + "combat/aggro_kill_kick_flip_webpull_spiderman.animclip"));
+        Check(v14.size() == 2 && Near(v14[0].time, 1.433f) && Near(v14[1].time, 1.433f), "Kill_v14 (kick_flip_webpull): two AnimPropActionEvents at 1.433 s");
+        Check(PropWebEventsOf(archives.Extract(kDir + "combat/kill_v23_spiderman.animclip")).empty(), "Kill_v23's hero clip has no prop web event");
+    }
 }
 
 void RunChecks(const msm2::assets::Archives& archives) {
@@ -221,6 +243,22 @@ void RunChecks(const msm2::assets::Archives& archives) {
         int dyingFrames = 0;
         for (const Frame& x : r.frames) dyingFrames += x.dying > 0;
         Check(dyingFrames >= 118 && dyingFrames <= 130, "Kill_v25: released lines die 2 s after their stop (" + std::to_string(dyingFrames) + " frames with a dying line)");
+    }
+    {
+        // Kill_v13: the lines run from the hands to the hero's own LF_ / RT_webEnd joints, which the clip poses (the fake gives fixed points).
+        FakeFight fight;
+        FakeRopes ropes;
+        const Run r = Play(archives, "combat/aggro_kill_launch_slam_spiderman", fight, ropes, true);
+        Check(r.firstHeld == FrameOf(0.100f) && r.maxHeld == 2 && ropes.ropes.size() == 3 && r.skipped == 0,
+              "Kill_v13: the first line from the frame the clock passed 0.100 s (" + std::to_string(r.firstHeld) + "), three ropes, two at most at once, no event skipped");
+        bool ends = ropes.ropes.size() == 3;
+        int k = 0;
+        for (const auto& [h, held] : ropes.ropes) {
+            ends = ends && held.kind == 5 && !held.farEntity && held.jointEntity == kHero && held.joint == msm2::assets::NameHash(k == 1 ? "RT_webEnd" : "LF_webEnd");
+            ++k;
+        }
+        Check(ends && ropes.ropes.begin()->second.slot == 0 && std::next(ropes.ropes.begin())->second.slot == 1,
+              "Kill_v13: rope 1 left (slot 0) and 3 left end on the hero's LF_webEnd joint (FarJoint on the hero), rope 2 right (slot 1) on RT_webEnd (kind 5)");
     }
     {
         FakeFight fight;
@@ -482,6 +520,101 @@ void CineChecks(const msm2::assets::Archives& archives) {
         Check(nearWorst[0] <= kTol && nearWorst[1] <= kTol && floorWorst <= 0.05f && longest[0] > 3.0f && longest[1] > 3.0f,
               "Kill_Air_To_Ground_v1: near ends on RT / LF_webAttach (worst " + std::to_string(nearWorst[0]) + ", " + std::to_string(nearWorst[1]) + " m), far ends on the hero clip's floor (" + std::to_string(floorWorst) +
                   " m), " + std::to_string(longest[0]) + " and " + std::to_string(longest[1]) + " m long at most");
+    }
+}
+
+// ---- the prop webs (cineweb.h "PROP WEBS": Kill_v6's and Kill_v14's AnimPropActionEvents) ----
+
+struct PropRun {
+    std::vector<int> first, last, drawn;
+    std::vector<float> worstNear;  // per strand: the worst distance of the near end from the nearer of the hero's two web joints over its window
+    size_t liveAfter = 0, drawnAfter = 0;
+    uint32_t skipped = 0;
+};
+
+PropRun PlayProps(const Posed& hero, const std::string& clipPath, const char* cls, const std::vector<CineWebSpawn>& spawns, HostCineWebs& webs,
+                  const std::vector<std::pair<float, float>>& windows) {
+    const uint32_t heroKey = hero.keyOf(clipPath);
+    const float duration = hero.duration(heroKey);
+    webs.setSpawns(spawns);
+    PropRun r;
+    const size_t n = spawns.size();
+    r.first.assign(n, -1), r.last.assign(n, -1), r.drawn.assign(n, 0), r.worstNear.assign(n, 0.0f);
+    const int frames = int(duration / kDt);
+    for (int fr = 0; fr < frames + 4; ++fr) {
+        const float t = float(fr) * kDt;
+        webs.frame(fr < frames, msm2::assets::NameHash(cls), t, t / duration, kDt);
+        const auto& drawn = webs.place(kUnit, [](int, CineWebGuest*) { return false; });
+        if (fr >= frames) {
+            r.liveAfter += webs.live();
+            r.drawnAfter += drawn.size();
+            continue;
+        }
+        const pose::Pose hp = hero.at(heroKey, t);
+        // The strands are listed in the order the spawns fired; a strand folded away is not listed, so they are told apart by the spawns that have fired.
+        size_t fired = 0;
+        for (size_t i = 0; i < n; ++i) fired += spawns[i].time <= t;
+        if (drawn.size() == fired) {
+            for (size_t k = 0; k < drawn.size(); ++k) {
+                if (r.first[k] < 0) r.first[k] = fr;
+                r.last[k] = fr;
+                ++r.drawn[k];
+                float near = 1e9f;
+                if (fr % 2 == 0 && t >= windows[k].first && t <= windows[k].second) {
+                    for (const char* hand : {"LF_webAttach", "RT_webAttach", "LF_webStart", "RT_webStart"})
+                        near = std::min(near, Apart(drawn[k].points.front(), PosOf(hp.Joint(msm2::assets::NameHash(hand)))));
+                    r.worstNear[k] = std::max(r.worstNear[k], near);
+                }
+            }
+        }
+    }
+    r.skipped = webs.skipped();
+    return r;
+}
+
+void PropWebChecks(const msm2::assets::Archives& archives) {
+    const Posed hero(archives, "peter");
+    const auto pathOf = [](const std::string& clip) { return [clip](uint64_t id) { return id == msm2::assets::AssetId(clip) ? clip : std::string(); }; };
+    {
+        const std::string clip = kDir + "aggro_kill_hit_webwhip_spiderman.animclip";
+        HostCineWebs webs(archives);
+        webs.setPathOf(pathOf(clip));
+        const auto sp = webs.spawnsOf({msm2::assets::AssetId(clip)});
+        const bool mapped = sp.size() == 2 && Near(sp[0].time, 0.153f) && Near(sp[1].time, 0.800f) && sp[0].hosted && sp[1].hosted &&
+                            sp[0].clipAsset == msm2::assets::AssetId(kDir + "aggro_kill_hit_webwhip_webr.animclip") && sp[1].clipAsset == msm2::assets::AssetId(kDir + "aggro_kill_hit_webwhip_webl.animclip");
+        Check(mapped, "Kill_v6: Prop_WebLine1 (0.153 s) takes the clip `_webr` (its strand shown from 0.30 s), Prop_WebLine2 (0.800 s) takes `_webl` (from 0.83 s)");
+        if (mapped) {
+            const PropRun r = PlayProps(hero, clip, "Kill_v6", sp, webs, {{0.4f, 1.9f}, {0.9f, 1.9f}});
+            Check(r.first[0] >= FrameOf(0.153f) && r.first[0] <= FrameOf(0.40f) && r.first[1] >= FrameOf(0.800f) && r.first[1] <= FrameOf(0.95f) && r.skipped == 0,
+                  "Kill_v6: the first strand is drawn from frame " + std::to_string(r.first[0]) + " (t " + std::to_string(float(r.first[0]) * kDt) + " s), the second from " + std::to_string(r.first[1]) + " (t " +
+                      std::to_string(float(r.first[1]) * kDt) + " s); nothing skipped");
+            Check(r.drawn[0] == r.last[0] - r.first[0] + 1 && r.drawn[1] == r.last[1] - r.first[1] + 1 && r.last[0] >= FrameOf(3.5f) && r.last[1] >= FrameOf(3.5f),
+                  "Kill_v6: each strand is drawn on every frame from its first to the move's end (frames " + std::to_string(r.last[0]) + ", " + std::to_string(r.last[1]) + ")");
+            Check(r.worstNear[0] <= kTol && r.worstNear[1] <= kTol,
+                  "Kill_v6: the near ends on the hero's web joints (webAttach or webStart) while he holds them (worst " + std::to_string(r.worstNear[0]) + " m 0.4 .. 1.9 s, " + std::to_string(r.worstNear[1]) + " m 0.9 .. 1.9 s): the clip's time, not its phase");
+            Check(r.liveAfter == 0 && r.drawnAfter == 0, "Kill_v6: no prop and no strand once the move is over");
+        }
+    }
+    {
+        const std::string clip = kDir + "combat/aggro_kill_kick_flip_webpull_spiderman.animclip";
+        HostCineWebs webs(archives);
+        webs.setPathOf(pathOf(clip));
+        const auto sp = webs.spawnsOf({msm2::assets::AssetId(clip)});
+        const bool mapped = sp.size() == 2 && sp[0].hosted && sp[1].hosted && sp[0].clipAsset != sp[1].clipAsset && sp[0].clipAsset != 0 && sp[1].clipAsset != 0;
+        Check(mapped, "Kill_v14 (kick_flip_webpull): the two events take the two clips `_web1` and `_web2`");
+        if (mapped) {
+            const PropRun r = PlayProps(hero, clip, "Kill_v14", sp, webs, {{2.05f, 2.15f}, {2.05f, 2.15f}});
+            Check(r.first[0] >= FrameOf(1.433f) && r.first[0] <= FrameOf(1.7f) && r.first[1] >= FrameOf(1.433f) && r.first[1] <= FrameOf(1.7f) && r.skipped == 0,
+                  "Kill_v14: both strands drawn from frames " + std::to_string(r.first[0]) + " and " + std::to_string(r.first[1]) + " (the spawn is 1.433 s, frame " + std::to_string(FrameOf(1.433f)) + ")");
+            Check(r.worstNear[0] <= 0.02f && r.worstNear[1] <= 0.02f, "Kill_v14: both near ends reach the hero's hand at 2.05 .. 2.15 s (worst " + std::to_string(r.worstNear[0]) + ", " + std::to_string(r.worstNear[1]) + " m)");
+            Check(r.liveAfter == 0 && r.drawnAfter == 0, "Kill_v14: no prop and no strand once the move is over");
+        }
+    }
+    {
+        // a hero clip with no prop web event, and a move whose path is unknown, host nothing
+        HostCineWebs webs(archives);
+        webs.setPathOf([](uint64_t) { return std::string(); });
+        Check(webs.spawnsOf({msm2::assets::AssetId(kDir + "aggro_kill_hit_webwhip_spiderman.animclip")}).empty(), "a hero clip whose install path is unknown hosts no prop web");
     }
 }
 
@@ -902,6 +1035,7 @@ int main(int argc, char** argv) {
     Decode(archives);
     RunChecks(archives);
     CineChecks(archives);
+    PropWebChecks(archives);
     BlanketChecks(archives);
     std::printf(fails ? "%d FAILED\n" : "all ok\n", fails);
     return fails ? 1 : 0;

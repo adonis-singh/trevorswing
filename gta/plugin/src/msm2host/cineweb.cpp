@@ -20,7 +20,8 @@ namespace pose = msm2::pose;
 
 namespace {
 
-constexpr uint32_t kAnimSpawnActorEvent = 0xe2ee0df5;
+constexpr uint32_t kAnimSpawnActorEvent = 0xe2ee0df5, kAnimPropActionEvent = 0x99442740;
+constexpr const char* kPropWebActor = "equipment/projectile/proj_web_cine/prop_web_1.actor";  // OURS: the prop webs' strand (header)
 constexpr const char* kCineWebActors = "proj_web_cine/prop_web_";
 // The strand is not drawn while it is shorter than this, or while its first joint is scaled below kMinStrandScale: the clips fold the strand into the hand
 // before it is shot and scale its joints to 0 once it is gone, which leaves MSM2's skinned strand nothing to show. OURS.
@@ -232,6 +233,37 @@ struct Prop {
         }
         return clipOf.emplace(cls, key).first->second;
     }
+    // OURS (header, prop webs): a clip by its asset, outside the animset's classes. The key is made of the asset id.
+    uint32_t explicitClip(uint64_t asset) {
+        const uint32_t key = uint32_t(asset ^ (asset >> 32)) | 0x80000000u;
+        if (!defs.count(key)) {
+            ag::ClipDef def{};
+            def.kind = ag::ClipDef::Clip;
+            def.id = def.key = key;
+            def.animset = 0;
+            def.asset = asset;
+            defs.emplace(key, def);
+        }
+        return key;
+    }
+    // The first time (30 Hz samples) a clip's strand is stretched to more than 0.15 m between its two end joints (model space); -1 when it never is.
+    float shownFrom(uint64_t asset) {
+        const ag::ClipDef& def = defs.at(explicitClip(asset));
+        const pose::Clip& clip = clips.Get(def, true);
+        pose::Matrix identity{};
+        for (int i = 0; i < 4; ++i) identity.m[i][i] = 1.0f;
+        for (float t = 0.0f; t <= clip.clip.duration; t += 0.1f) {
+            pose::Commands cmds(0x2000, 0x32, 0x20);
+            cmds.ClipModified(clip, clips.Modifier(def), t, t, t, 0, 0);
+            cmds.Finish();
+            const pose::Pose p = pose::Run(cmds, rig, identity);
+            const auto& a = p.model.at(strand.front()).m[3];
+            const auto& b = p.model.at(strand.back()).m[3];
+            const float dx = a[0] - b[0], dy = a[1] - b[1], dz = a[2] - b[2];
+            if (dx * dx + dy * dy + dz * dz > 0.15f * 0.15f) return t;
+        }
+        return -1.0f;
+    }
     std::unordered_map<uint32_t, ag::ClipDef> defs;  // by clip key
 };
 
@@ -258,12 +290,31 @@ std::vector<CineWebSpawn> CineWebSpawnsOf(std::span<const uint8_t> clipAsset) {
     return out;
 }
 
+std::vector<PropWebEvent> PropWebEventsOf(std::span<const uint8_t> clipAsset) {
+    const as::Dat1 dat(clipAsset);
+    const float duration = as::ClipDuration(dat);
+    std::vector<PropWebEvent> out;
+    for (const as::AnimEvent& a : as::ClipEvents(dat)) {
+        if (a.type != kAnimPropActionEvent || a.payload.kind != as::ConfigNode::Kind::Object) continue;
+        const as::ConfigNode* action = a.payload.find("ActionType");
+        const as::ConfigNode* name = a.payload.find("PropName");
+        // ActionType (enum e76a4768): kAttachLocator is 15; the payload has the name or the number.
+        const bool attach = action && (action->kind == as::ConfigNode::Kind::Number ? action->number == 15.0 : action->text == "kAttachLocator");
+        if (!attach || !name || name->kind != as::ConfigNode::Kind::String || name->text.rfind("Prop_WebLine", 0) != 0) continue;
+        out.push_back({float(a.time) / 65535.0f * duration, name->text});
+    }
+    std::stable_sort(out.begin(), out.end(), [](const PropWebEvent& a, const PropWebEvent& b) { return a.time < b.time; });
+    return out;
+}
+
 struct HostCineWebs::Impl {
     // A spawned prop: MSM2's AnimSpawnActorManager entry (0x78 bytes) and the prop's align component.
     struct Live {
         Prop* prop;
         uint32_t driver, clip, heroClass;
         float phase;
+        bool atTime = false;  // a prop web's clip: played at the hero clip's time
+        float time = 0.0f;
         int grace = 2;  // entry +0x70 (0x3bb5c0)
         pa::Align align{};
         std::vector<pa::JointEntry> entries;
@@ -271,6 +322,7 @@ struct HostCineWebs::Impl {
     const as::Archives* archives;
     std::map<std::string, std::unique_ptr<Prop>> props;  // null: the actor could not be read
     std::map<uint64_t, std::vector<CineWebSpawn>> spawnCache;
+    std::function<std::string(uint64_t)> pathOf;
     std::vector<CineWebSpawn> spawns;
     std::vector<bool> fired;
     float last = 0.0f, dt = 0.0f;
@@ -293,18 +345,20 @@ struct HostCineWebs::Impl {
     }
 
     void placeOne(Live& l, const Mat4& hero, const CineWebGuestFn& guest, const pose::Matrix& identity);
+    std::vector<CineWebSpawn> propWebs(uint64_t id, const std::vector<uint8_t>& bytes);
 
     void spawn(const CineWebSpawn& s, uint32_t heroClass, float phase) {
         Prop* prop = s.hosted ? propOf(s.actor) : nullptr;
         const uint32_t driver = s.driver != 0 ? s.driver : heroClass;  // 0x3bc820: the event's driver, else the hero's
         uint32_t clip = 0;
         try {
-            clip = prop && !prop->strand.empty() && !prop->meshes.empty() ? prop->clipOfClass(driver) : 0;
+            if (s.clipAsset != 0) clip = prop && !prop->strand.empty() && !prop->meshes.empty() ? prop->explicitClip(s.clipAsset) : 0;
+            else clip = prop && !prop->strand.empty() && !prop->meshes.empty() ? prop->clipOfClass(driver) : 0;
         } catch (const std::exception& e) {
             std::fprintf(stderr, "cine web: driver %08x of %s: %s\n", driver, s.actor.c_str(), e.what());
         }
         if (clip == 0) return void(++skipped);
-        Live l{prop, driver, clip, heroClass, phase, 2, {}, prop->entries};
+        Live l{prop, driver, clip, heroClass, phase, s.clipAsset != 0, s.time, 2, {}, prop->entries};
         pa::Init(l.align);
         lives.push_back(std::move(l));
     }
@@ -328,7 +382,9 @@ std::vector<CineWebSpawn> HostCineWebs::spawnsOf(const std::vector<uint64_t>& as
         if (it == m_->spawnCache.end()) {
             std::vector<CineWebSpawn> spawns;
             try {
-                spawns = CineWebSpawnsOf(m_->archives->Extract(id));
+                const std::vector<uint8_t> bytes = m_->archives->Extract(id);
+                spawns = CineWebSpawnsOf(bytes);
+                for (CineWebSpawn& p : m_->propWebs(id, bytes)) spawns.push_back(std::move(p));
             } catch (const std::exception& e) {
                 std::fprintf(stderr, "cine web: clip %016llx: %s\n", (unsigned long long)id, e.what());
             }
@@ -337,6 +393,55 @@ std::vector<CineWebSpawn> HostCineWebs::spawnsOf(const std::vector<uint64_t>& as
         out.insert(out.end(), it->second.begin(), it->second.end());
     }
     std::stable_sort(out.begin(), out.end(), [](const CineWebSpawn& a, const CineWebSpawn& b) { return a.time < b.time; });
+    return out;
+}
+
+void HostCineWebs::setPathOf(std::function<std::string(uint64_t)> pathOf) { m_->pathOf = std::move(pathOf); }
+
+// OURS (header, prop webs): each AnimPropActionEvent of the hero clip takes, of the sibling clips `<stem>_web1 / _web2 / _webl / _webr` (the hero clip's file name without
+// `_spiderman`) that exist in the install, the one not taken yet whose strand is shown from the time nearest the event's.
+std::vector<CineWebSpawn> HostCineWebs::Impl::propWebs(uint64_t id, const std::vector<uint8_t>& bytes) {
+    std::vector<CineWebSpawn> out;
+    const std::vector<PropWebEvent> events = PropWebEventsOf(bytes);
+    if (events.empty() || !pathOf) return out;
+    const std::string path = pathOf(id);
+    const size_t slash = path.find_last_of("/\\"), dot = path.rfind('.');
+    if (path.empty() || slash == std::string::npos || dot == std::string::npos || dot < slash) return out;
+    std::string stem = path.substr(slash + 1, dot - slash - 1);
+    if (const size_t at = stem.rfind("_spiderman"); at != std::string::npos && at + 10 == stem.size()) stem.erase(at);
+    Prop* prop = propOf(kPropWebActor);
+    if (!prop || prop->strand.empty() || prop->meshes.empty()) return out;
+    struct Candidate {
+        uint64_t asset;
+        float from;
+        bool taken = false;
+    };
+    std::vector<Candidate> candidates;
+    for (const char* suffix : {"_web1", "_web2", "_webl", "_webr"}) {
+        const uint64_t asset = as::AssetId(path.substr(0, slash + 1) + stem + suffix + ".animclip");
+        if (!archives->Has(asset)) continue;  // the move has no such clip
+        try {
+            if (const float from = prop->shownFrom(asset); from >= 0.0f) candidates.push_back({asset, from});
+        } catch (const std::exception& e) {
+            std::fprintf(stderr, "cine web: prop web clip %016llx: %s\n", (unsigned long long)asset, e.what());
+        }
+    }
+    for (const PropWebEvent& e : events) {
+        Candidate* best = nullptr;
+        for (Candidate& c : candidates)
+            if (!c.taken && (!best || std::fabs(c.from - e.time) < std::fabs(best->from - e.time))) best = &c;
+        CineWebSpawn s;
+        s.time = e.time;
+        s.actor = kPropWebActor;
+        if (!best) {
+            s.hosted = false;
+            out.push_back(std::move(s));
+            continue;
+        }
+        best->taken = true;
+        s.clipAsset = best->asset;
+        out.push_back(std::move(s));
+    }
     return out;
 }
 
@@ -359,13 +464,15 @@ void HostCineWebs::frame(bool playing, uint32_t heroClass, float clipTime, float
     m.last = clipTime;
     // 0x3bd960: the prop's driver takes the hero driver's phase while that driver plays; once it does not, the entry lives two more frames.
     std::erase_if(m.lives, [&](Impl::Live& l) {
-        if (l.heroClass == heroClass && phase < 1.0f) return l.phase = phase, false;
+        if (l.heroClass == heroClass && phase < 1.0f) return l.phase = phase, l.time = clipTime, false;
         return l.grace-- <= 0;
     });
     for (size_t i = 0; i < m.spawns.size(); ++i) {
         if (m.fired[i] || clipTime < m.spawns[i].time) continue;
         m.fired[i] = true;
+        const size_t before = m.lives.size();
         m.spawn(m.spawns[i], heroClass, phase);
+        if (m.lives.size() > before) m.lives.back().time = clipTime;
     }
 }
 
@@ -392,7 +499,7 @@ void HostCineWebs::Impl::placeOne(Live& l, const Mat4& hero, const CineWebGuestF
     Prop& p = *l.prop;
     const ag::ClipDef& def = p.defs.at(l.clip);
     const pose::Clip& clip = p.clips.Get(def, true);
-    const float t = l.phase * clip.clip.duration;
+    const float t = l.atTime ? std::min(l.time, clip.clip.duration) : l.phase * clip.clip.duration;
     pose::Commands cmds(0x2000, 0x32, 0x20);
     cmds.ClipModified(clip, p.clips.Modifier(def), t, t, t, 0, 0);
     cmds.Finish();

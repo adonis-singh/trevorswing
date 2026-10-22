@@ -85,7 +85,6 @@ bool WebLineEventOf(const WebLinePayload& p, bool start, wl::WebLineEvent* out) 
     if (p.participant && !Index(kParticipantNames, 3, p.participant, &participant)) throw std::runtime_error("web line event: unknown ParticipantType");
     e.index = int32_t(participant);
     e.location_type = p.location;
-    if (e.location_type == wl::kLocationWebEndJoints) return false;  // the hero's own web-end joints: its pose
     if (e.location_type == wl::kLocationDefault || e.location_type == wl::kLocationLocator) {
         if (participant == 0) return false;  // a joint or the centre of the hero himself
         if (e.location_type == wl::kLocationLocator) {
@@ -260,7 +259,7 @@ struct HostMeleeWebLines::Impl final : wl::LineEngine {
     bool HasJoint(uint64_t, uint32_t) override { return false; }
     bool HasLocator(uint64_t entity, uint32_t joint) override {
         Vec3 p;
-        return entity != hero() && f->fight->bone(uint32_t(entity), joint, &p);
+        return f->fight->bone(uint32_t(entity), joint, &p);  // the hero's own web-end joints (WebLineLocationWebEndJoints) and a ped's bones
     }
     Mat4 JointMatrix(uint64_t, uint32_t) override { unhosted("entity joints"); }
     Mat4 LocatorMatrix(uint64_t entity, uint32_t joint) override {
