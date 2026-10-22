@@ -70,3 +70,17 @@ Live [run, fw-v* sessions of 2026-10-22 16:43 .. 16:51, `combat_check.py --sound
 | Kill_v23 (accepted) | 4 cine webs | 4 | all PASS; 3 and 6 UNKNOWN (the take has no audio), as before |
 Side by sides with sound (MSM2 with MSM2's sound, then the host with its own): data/scratch/claude-pedreact/out/kill_v6_webs_sbs.mp4, kill_v13_webs_sbs.mp4, kill_v14_webs_sbs.mp4, kill_v16_webs_sbs.mp4, kill_v20_webs_sbs.mp4 (v14's MSM2 half is the delivered video 14_'s: its recordings are deleted). Sheets looked at (kill_*_sbs_sheet.jpg, 16 frames 0.25 s apart, first half): v6: both sides show the thin strand from his hand to the enemy, the pair hanging from his hands to the enemy below him while he is upside down, and the strands to the floor at the end; v14: the two strands from his hands to the enemy at the pull, on both sides; v16: the line from his right hand to the ped's hand, drawn; v13: strands from his hands to the floor in the last third on both sides. Not looked at frame by frame at full size (the video is 640 px a side); the bar-9 numbers are the check.
 Not done / unsure: MSM2's lead-in webs before the move (the swing web before v13 / v14 starts, the web the hero arrives on: not the move's); the web splat on the face at the end of v16 (not a web line: not looked up); where `igLoc_attach_a` is on the thug (the shield; the left hand is a stand-in); whether MSM2's prop strands are aligned to the guest (the host aligns them as the cine webs); finb-1, -6 .. -11 are gone, so the references for v14 / v20 / v13's other camera clips cannot be run again.
+
+## Lead review (2026-10-22)
+
+- Read: enemy.cpp doomedStagger (a doomed bot's Knockback / Generic / Stunned node replaced by the ported DeathAnim, else the generic death; at the join and
+  at the release follow-up), assets.cpp (AnimPropActionEvent decoded), cineweb.cpp / melee_weblines.cpp / ported.cpp / world.cpp. One comment in enemy.h
+  merged into one (97d63a221). Built: ninja + plugin from 97d63a221.
+- ctest: enemy_host, synced_guest_host, melee_weblines_host, webstrike_host, webthrow_host, melee_land_host, dodge_host, ground_host, handback_host,
+  combat_camera_host: 10 of 10 pass. Own mutant: AnimPropActionEvent dropped from ClipEvents: melee_weblines_host fails.
+- Live [run: prlead-20261022-173058, plugin 97d63a221, pedreact_check.py]: hipster m wander 12 m, hipster f walk across 15 m, skater flee 10 m, business man
+  walking away (back, traversal strike), cop wander 14 m, tourist standing: 6 of 6 OK, upright 0.12 .. 0.43 s, React_Knockdown in five, the traversal strike
+  in one. None of the six drew the knock back node (enemy_staggercuts 0 here), so the replaced path itself is the worker's pr-after1 evidence (8 of 8).
+- Looked at: kill_v14_webs_sbs.mp4 (12 frames): the line from his hand to the thug on both sides.
+- Not established: a doom after the join (the worker's note); v20's bars against an MSM2 take (finb-10 deleted by the lead's cleanup the same day, the
+  remaining finb-4#2 fails bars 2 and 3 on placement, not on webs).
