@@ -71,7 +71,7 @@ std::string g_dir;  // Windows path of the control directory
 FILE* g_out = nullptr;
 long g_inOffset = 0;
 // `log <name>`: <name>.csv one row per frame; <name>_bones.csv Trevor's skeleton per frame, world position and world
-// rotation (GET_ENTITY_BONE_ROTATION) by bone index; <name>_world.csv the vehicles and peds within kWorldRadius;
+// rotation (GET_ENTITY_BONE_ROTATION) by bone index; <name>_world.csv the peds within kWorldRadius and the vehicles within kWorldRadiusVehicles;
 // <name>_webs.csv one row per web line the host drew this frame (WebDrawer::lines).
 FILE* g_csv = nullptr;
 FILE* g_bones = nullptr;
@@ -82,7 +82,7 @@ int g_boneCount = 0;
 // SKEL_Pelvis, SKEL_Spine3 (the chest), SKEL_Head, and the right and left upper arm, forearm and hand: GTA's bone tags.
 constexpr int kPedBones[] = {11816, 24818, 31086, 40269, 28252, 57005, 45509, 61163, 18905};
 constexpr const char* kPedBoneNames[] = {"pelvis", "chest", "head", "r_upper", "r_fore", "r_hand", "l_upper", "l_fore", "l_hand"};
-constexpr float kWorldRadius = 80.0f;
+constexpr float kWorldRadius = 80.0f, kWorldRadiusVehicles = 250.0f;  // vehicles farther out too: a helicopter pulled from 170 m (grabcam_report.py)
 
 void flushLog() {
     for (FILE* f : {g_csv, g_bones, g_world, g_webs, g_pedBones})
@@ -485,7 +485,7 @@ void logTick() {
         for (int i = 0; i < cnt; ++i) {
             if (arr[i] == p) continue;
             V3 ep = v3(ENTITY::GET_ENTITY_COORDS(arr[i], true));
-            if (len(ep - pos) > kWorldRadius) continue;
+            if (len(ep - pos) > (kind == 'v' ? kWorldRadiusVehicles : kWorldRadius)) continue;
             fprintf(g_world, "%d,%c,%d,0x%08X,%.4f,%.4f,%.4f,%.3f\n", frame, kind, arr[i], ENTITY::GET_ENTITY_MODEL(arr[i]),
                     ep.x, ep.y, ep.z, ENTITY::GET_ENTITY_HEADING(arr[i]));
         }
