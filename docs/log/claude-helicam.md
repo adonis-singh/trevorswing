@@ -106,3 +106,16 @@ A car grabbed in the air, 30 m up, 40 m away [run: air_car30b]: the camera is on
 - The grab camera with 20+ peds / traffic (frame time of the sweep per frame, one sweep) was not measured. Hero in the air: one run (air_car30b).
 - The urban case with a wall on every side is only offline; the helicopter's own collision with the buildings round Legion Square (it exploded on the monument in u3_urban270) is the throw's, not the camera's.
 - The branch's history has a TEMP debug print commit (49f26cb74) and its removal (7066adaf1).
+
+## Lead review (2026-10-22)
+
+- Read: grabcam.h (ours: a sprung camera behind the hero on the thing's bearing, framing feet, head, the thing and its orbit; blended in from the
+  follow camera through CameraBlend_Update, handed back through activateFrom over 0.9 s), the ported.cpp wiring, webwhip's aim on the grab camera,
+  docs/re/web-yank.md "Round fifteen" (no camera callback in the yank: the StateUpdateCameraCallbackEvent readers). Stacked on main adbb5a843 (no conflicts).
+- Built (ninja, plugin b8e1faa0e). The four compiler warnings in ported.cpp predate the branch (blame). ctest: grabcam_host, combat_camera_host,
+  camera_seed_oracle, webwhip_host, webthrow_host, vehiclepick_host, ground_host, handback_host, weblineend_host, webstrike_host, enemy_host: 11 of 11 pass.
+- Looked at (own sheets, 4 / s): after_heli_60up_80ahead: the helicopter hangs high, drops, swings round him, is thrown into a fireball on the airfield,
+  in the picture throughout; Trevor is a small figure in the middle (the worker's 6.6 .. 8 % of the height) from 1.75 to 5.75 s; the camera flies out
+  from behind his back to the wide shot within about 0.25 s of the blend. after_car_50m: Trevor pulling the line, the car tumbling in, round him and away,
+  readable. Not live-run by the lead (the worker's live runs, the sheets and the tests).
+- Open for the user: Trevor's size in the helicopter's orbit (the worker's design question).
