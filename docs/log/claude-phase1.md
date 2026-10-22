@@ -1278,3 +1278,38 @@ Main 8849557cc; PROGRESS.md has the day's list. Each round's "Lead review" is in
   once at the test spot); a teleport puts him back. The harness runs now teleport before each run.
 - Open for the next session: the user's verdicts on clips 11 .. 16; v17 / v15 / v26 / v24; the camera clips not yet passing (v6 camera3, v13 cam02 / cam03,
   v20 camera2); the web shot sounds and the ground slam in finishers; data/gta/sessions is 44 GB (the day's sessions; to clear once the verdicts are in).
+
+## 2026-10-22 (50): stairs, round four: GTA's leg IK popped the drawn body a step per tread
+
+- The user on clip 11 v2: "there is still snapping in stairs dude, in the video u sent. look deeper." The capture had no dropped or repeated frames
+  (stairs_frames.csv of st17 / st18: 6308 and 12852 frames, source_seq +1 each, no gap over 25 ms), and the logged ped, bones, camera and smoother were
+  smooth at the worst frames. The video was not: the shirt's centroid on screen, less the logged head's projection, sank 1 .. 2 px a frame and then
+  jumped 40 .. 67 px in one frame, about once a tread (st17 legion up jog: video frames 1916, 1929, 1962). The bone log is read at script time
+  (GET_WORLD_POSITION_OF_ENTITY_BONE) and does not hold what GTA does to the pose after the script.
+- Cause [run: ikab-20261022-154925, the same runs with the hosted ped's SET_PED_LEG_IK_MODE 0 + SET_PED_CAN_LEG_IK 0, then ikcan-20261022-155138 with
+  SET_PED_CAN_LEG_IK 0 alone]: GTA's leg IK. Pops > 12 px, legion up jog / long down walk: IK as is 3 / 21; mode 0: 0 / 0 (largest 7 / 11 px);
+  can-leg-IK alone: 3 / 21. Fix (host.cpp setGtaLegIk): mode 0 from enter(), 2 (LEG_IK_FULL) at exit() and in recover(). Not established: that 2 is
+  the player's own mode before enter (no getter; 2 is what Rockstar's scripts restore).
+- The camera's collision sweeps and rays meet the stair slopes (WorldSweeps, camera_world.h: StairsScope), as the mover's do: going down, the boom no
+  longer shortens at each tread's edge.
+- Measured on st19-20261022-155523 (plugin 4a00593b8) against st17 / st18, the nine runs of clip 11; pops = frame-to-frame change of the shirt's
+  screen offset > 12 px, camera = frames with a camera acceleration > 15 mm/frame^2 / its maximum:
+  | run | pops before / after | largest px before / after | camera kicks before / after | camera max mm before / after |
+  |---|---|---|---|---|
+  | legion up jog | 4 / 0 | 63.9 / 11.2 | 0 / 0 | 1.3 / 1.3 |
+  | legion down jog | 3 / 0 | 40.5 / 2.5 | 0 / 0 | 2.3 / 2.3 |
+  | 285 up walk | 9 / 0 | 78.2 / 3.4 | 0 / 0 | 1.7 / 2.0 |
+  | 285 down walk | 18 / 0 | 68.9 / 10.3 | 22 / 10 | 338 / 304 |
+  | long up walk | 12 / 0 | 48.9 / 9.4 | 0 / 0 | 1.0 / 1.3 |
+  | long down walk | 21 / 1 | 67.1 / 13.8 | 14 / 3 | 132 / 133 |
+  | long up run | 10 / 13 | 74.7 / 26.1 | 0 / 0 | 10.5 / 9.8 |
+  | long up sprint | 17 / 11 | 64.5 / 18.3 | 3 / 5 | 22.5 / 25.8 |
+  | 285 up zig | 39 / 5 | 160.9 / 19.0 | 7 / 8 | 913 / 890 |
+  GTA's own Trevor (st1 / st4 / st6, same measure): walks and jogs 0 .. 7 pops, largest 8.9 .. 21.2 px; run 6 pops / 24.6 px; sprint 14 / 20.9: at a
+  run and a sprint the remaining "pops" are the stride's bounce, as GTA's own.
+- Open: the camera's pull-in when a landing's edge comes between it and him going down (one per descent: 0.30 m then an ease, 285 down at frame 30686;
+  0.13 m on the long stairs) and in the zig against the railing (0.89 m). MSM2's own camera collision, unchanged; offered to the user as ours to smooth.
+- Clip: ~/Desktop/trevorswing-feedback/11_stairs_gta_own_left_mod_right_v3.mp4 (data/scratch/claude/gen11.sh; contact sheet looked at: even strides in
+  all nine; the camera close behind him in the 285 down and zig frames, the pull-in above).
+- ctest: stairs_host, stairs_probe_host, stairs_climb_host, ground_host, groundexit_world, groundexit_host, handback_host, combat_camera_host, dodge_host,
+  jump_to_air_host, melee_land_host, webstrike_host, webthrow_host, camera_blend_oracle, camera_activate_oracle, camera_mover, camera_stick pass.
