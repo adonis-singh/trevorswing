@@ -32,12 +32,14 @@ constexpr float kAspect = 16.0f / 9.0f;
 // OURS. Metres and radians.
 constexpr float kMinBack = 9.0f, kMaxBack = 40.0f;  // how far behind the hero (horizontally)
 constexpr float kOrbitClear = 5.0f;                 // the least between the camera and the nearest the thing comes to it: back >= circle + half / 2 + this
+constexpr float kNearSkip = 7.0f;                    // an orbit point nearer the camera than this is not framed (Framed)
 constexpr float kHeightBase = 2.0f, kHeightPerBack = 0.10f, kMaxHeight = 6.0f;  // over the hero's feet
 constexpr float kHeroHeight = 1.9f, kChestHeight = 1.3f;  // the head and the chest over the feet
 constexpr float kPreferredFov = 60.0f * kPi / 180.0f, kMinFov = 38.0f * kPi / 180.0f, kMaxFov = 80.0f * kPi / 180.0f;  // vertical
 constexpr float kMargin = 3.0f * kPi / 180.0f;      // between a subject and the picture's edge, each side
 constexpr float kBackOmega = 2.5f, kPitchOmega = 5.0f, kFovOmega = 4.0f;  // 1/s: the springs
-constexpr float kShortLift = 0.8f, kMaxLift = 14.0f, kLiftSpeed = 10.0f;  // held short of the orbit's room by a wall the camera goes up instead: 0.8 m a metre short, at most 14 m, 10 m/s, so what swings round him passes under it
+constexpr float kShortLift = 0.8f, kMaxLift = 10.0f, kLiftSpeed = 10.0f;  // held short of the orbit's room by a wall the camera goes up instead: 0.8 m a metre short, at most 10 m, 10 m/s, so what swings round him passes under it
+constexpr float kLiftFar = 60.0f, kLiftNear = 25.0f;                    // the lift is asked for as the thing comes within kLiftFar of its circle, in full within kLiftNear (high up the far thing is out of the picture)
 constexpr float kPullInSpeed = 25.0f, kReleaseSpeed = 8.0f;  // m/s: the camera held short by the world moves in this fast, and out this fast
 constexpr float kTurnRate = 40.0f * kPi / 180.0f, kMaxTurn = 25.0f * kPi / 180.0f;  // the right stick turns the camera (and so the throw, throwaim.h) this fast, at most this far off the thing's bearing
 constexpr float kBlendIn = 0.7f, kBlendOut = 0.9f;  // s: from the player's camera to this, and back (the camera system's blend)
@@ -78,34 +80,43 @@ inline Mat4 matrixOf(const Vec3& p, float yaw, float pitch) {
     return {{{left.x, left.y, left.z, 0.0f}, {up.x, up.y, up.z, 0.0f}, {f.x, f.y, f.z, 0.0f}, {p.x, p.y, p.z, 1.0f}}};
 }
 
+// A point the picture has to hold; an orbit point nearer the camera than kNearSkip is not held (the thing passing there is momentary, and holding it spreads the lens).
+struct Framed {
+    Vec3 at;
+    bool orbit = false;
+};
+using Points = std::vector<Framed>;
+
 // The points the picture has to hold: his feet and head, the thing's box now (6 points), and the orbit (the thing's centre at four bearings round him, top and bottom).
-inline std::vector<Vec3> points(const Subject& s) {
-    std::vector<Vec3> out;
+inline Points points(const Subject& s) {
+    Points out;
     const auto box = [&](const Vec3& c) {
         const float r = s.half;
-        out.push_back({c.x + r, c.y, c.z}), out.push_back({c.x - r, c.y, c.z});
-        out.push_back({c.x, c.y, c.z + r}), out.push_back({c.x, c.y, c.z - r});
-        out.push_back({c.x, c.y + s.halfH, c.z}), out.push_back({c.x, c.y - s.halfH, c.z});
+        out.push_back({{c.x + r, c.y, c.z}}), out.push_back({{c.x - r, c.y, c.z}});
+        out.push_back({{c.x, c.y, c.z + r}}), out.push_back({{c.x, c.y, c.z - r}});
+        out.push_back({{c.x, c.y + s.halfH, c.z}}), out.push_back({{c.x, c.y - s.halfH, c.z}});
     };
-    out.push_back({s.hero.x, s.hero.y - 0.1f, s.hero.z});
-    out.push_back({s.hero.x, s.hero.y + kHeroHeight, s.hero.z});
+    out.push_back({{s.hero.x, s.hero.y - 0.1f, s.hero.z}});
+    out.push_back({{s.hero.x, s.hero.y + kHeroHeight, s.hero.z}});
     box(s.thing);
     if (s.circle > 0.0f) {  // the orbit: the thing's centre (its height's extent too) at four bearings; its width is the clearance of backFor (a thing passing near the lens is momentary)
         const Vec3 o{s.hero.x, s.hero.y + s.orbitY, s.hero.z};
         for (const Vec3 d : {Vec3{s.circle, 0, 0}, Vec3{-s.circle, 0, 0}, Vec3{0, 0, s.circle}, Vec3{0, 0, -s.circle}})
-            out.push_back({o.x + d.x, o.y + s.halfH, o.z + d.z}), out.push_back({o.x + d.x, o.y - s.halfH, o.z + d.z});
+            out.push_back({{o.x + d.x, o.y + s.halfH, o.z + d.z}, true}), out.push_back({{o.x + d.x, o.y - s.halfH, o.z + d.z}, true});
     }
     return out;
 }
 
 // The pitch and vertical lens that hold `pts` from `eye` looking along `yaw`: the pitch is the middle of the points' elevations, then the lens is what the farthest point from the
 // axis needs (vertical, or horizontal as a vertical lens). ok is false when a point is behind the camera.
-inline Pose aim(const Vec3& eye, float yaw, const std::vector<Vec3>& pts) {
+inline Pose aim(const Vec3& eye, float yaw, const Points& pts) {
     Pose p;
     p.position = eye, p.yaw = yaw;
+    const auto held = [&](const Framed& f) { return !f.orbit || length(sub(f.at, eye)) >= kNearSkip; };
     float lo = 1e9f, hi = -1e9f;
-    for (const Vec3& q : pts) {
-        const Vec3 d = sub(q, eye);
+    for (const Framed& f : pts) {
+        if (!held(f)) continue;
+        const Vec3 d = sub(f.at, eye);
         const float el = std::atan2(d.y, std::hypot(d.x, d.z));
         lo = std::min(lo, el), hi = std::max(hi, el);
     }
@@ -113,8 +124,9 @@ inline Pose aim(const Vec3& eye, float yaw, const std::vector<Vec3>& pts) {
     const Mat4 m = matrixOf(eye, yaw, p.pitch);
     const Vec3 left = row(m, 0), up = row(m, 1), fwd = row(m, 2);
     float need = 0.0f;
-    for (const Vec3& q : pts) {
-        const Vec3 d = sub(q, eye);
+    for (const Framed& f : pts) {
+        if (!held(f)) continue;
+        const Vec3 d = sub(f.at, eye);
         const float z = dot(d, fwd);
         if (z < 0.5f) {
             p.ok = false;
@@ -134,7 +146,7 @@ inline float heightFor(float back) { return std::min(kHeightBase + kHeightPerBac
 
 // The least back distance that holds the subjects in the preferred lens, not nearer than the orbit allows; when none does, the one that needs the narrowest lens.
 inline float backFor(const Subject& s, float yaw, float maxBack) {
-    const std::vector<Vec3> pts = points(s);
+    const Points pts = points(s);
     const float least = std::max(kMinBack, s.circle + 0.5f * s.half + kOrbitClear);
     float best = least, bestFov = 1e9f;
     for (float back = least; back <= maxBack + 1e-3f; back += 1.0f) {
@@ -203,7 +215,9 @@ public:
         else effective_ = target;
         held_ = effective_ < back_.x - 0.01f;
         const float room = std::max(kMinBack, s.circle + 0.5f * s.half + kOrbitClear) - effective_;
-        lift_ += clampf(clampf(kShortLift * room, 0.0f, kMaxLift) - lift_, -kLiftSpeed * dt, kLiftSpeed * dt);
+        const float gap = std::max(length(sub(s.thing, s.hero)) - s.circle, 0.0f);
+        const float near = smooth(clamp01((kLiftFar - gap) / (kLiftFar - kLiftNear)));
+        lift_ += clampf(clampf(kShortLift * room, 0.0f, kMaxLift) * near - lift_, -kLiftSpeed * dt, kLiftSpeed * dt);
         pose_ = compose(s);
         const Pose need = aim(pose_.position, yaw_, points(s));
         pitch_.step(need.pitch, kPitchOmega, dt);
