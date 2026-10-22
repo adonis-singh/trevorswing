@@ -301,6 +301,9 @@ struct Output {
     bool line;       // the hero hangs on a web line (swing, launch pull); lineAnchor is its world end
     Vec3 lineAnchor;
     WebRopes* webs;    // the hero's web lines (the traversal's): the host runs their update and draws them
+    // A hosted melee move has lines whose two ends the clip authors (WebLineLocationWebEndJoints): their near end is MSM2's pose web start (igLoc_*_webStart, which the clip moves away from the
+    // hand at times: Kill_v13's goes to the floor at 1.4 m to each side), not GTA's hand (HostMeleeWebLines::onHeroJoints).
+    bool webNearOnPose = false;
     const std::vector<struct WebShot>* shots = nullptr;  // the web shots in flight (webshooter.h)
     const std::vector<struct CineWebStrand>* cineWebs = nullptr;  // a finisher's cine web strands (cineweb.h): the host draws them
     const std::vector<struct WebBlanketSheet>* blankets = nullptr;  // the web blankets on downed enemies (webblanket.h): the host draws them

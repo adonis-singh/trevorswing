@@ -123,6 +123,7 @@ struct Run {
     std::vector<Frame> frames;
     int firstHeld = -1;
     int maxHeld = 0;
+    int heroJointFrames = 0;  // frames HostMeleeWebLines::onHeroJoints answered true
     std::vector<std::pair<int, int>> starts;  // (frame, slot) of each acquire, in order
     uint32_t skipped = 0;
 };
@@ -149,6 +150,7 @@ Run Play(const msm2::assets::Archives& archives, const std::string& clip, FakeFi
         for (const wl::WebShooterLine* l : w.lineList()) (l->state == 1 ? x.held : x.dying)++;
         r.frames.push_back(x);
         r.maxHeld = std::max(r.maxHeld, x.held);
+        r.heroJointFrames += w.onHeroJoints();
         if (x.held && r.firstHeld < 0) r.firstHeld = fr;
         while (seen < ropes.ropes.size()) {
             auto it = ropes.ropes.begin();
@@ -275,6 +277,10 @@ void RunChecks(const msm2::assets::Archives& archives) {
         FakeRopes r25;
         const Run v25 = Play(archives, "combat/aggro_kill_v25_spiderman", f25, r25, true, false, 0, HostMeleeWebLines::kDeaf);
         Check(v25.firstHeld == FrameOf(4 / 30.0f) && r25.ropes.size() == 2, "Kill_v25 (deaf): its events at 0.133 s and 0.167 s are heard");
+        // The near end of a line whose two ends the clip authors is MSM2's pose web start (traversal.h Output::webNearOnPose): Kill_v13's lines end on the hero's own joints from 1.762 s until the
+        // last line component dies (the stop at 2.333 s and 2 s later: frames 106 .. 260); Kill_v25's lines end on the guest.
+        Check(r.heroJointFrames >= 145 && r.heroJointFrames <= 165, "Kill_v13: lines on the hero's own joints for " + std::to_string(r.heroJointFrames) + " frames (1.762 s to the last line's death 2 s after its stop)");
+        Check(v25.heroJointFrames == 0, "Kill_v25: no line on the hero's own joints (its lines end on the guest's head)");
     }
     {
         FakeFight fight;

@@ -450,9 +450,13 @@ void Host::exit(const char* why, bool holdPose) {
 }
 
 void Host::webFrame(int p, WebRopes& webs, const std::vector<CineWebStrand>* cineWebs, const std::vector<WebBlanketSheet>* blankets, const Mat4& camera, float fov,
-                    float dt) {
+                    float dt, bool nearOnPose) {
     WebRopes::Hand hands[2];
-    for (int i = 0; i < 2; ++i) hands[i] = handLocators(p, i, *swingAnim_, last_.out.actor);
+    for (int i = 0; i < 2; ++i) {
+        hands[i] = handLocators(p, i, *swingAnim_, last_.out.actor);
+        hands[i].gtaStart = hands[i].webStart;
+        if (nearOnPose) hands[i].webStart = hands[i].poseStart;  // MSM2's slot refresh: the locator of the pose, wherever the clip puts it
+    }
     GameMxcsr game;
     webs.update(hands, dt);
     const WebView view = MakeWebView(camera, fov, GRAPHICS::GET_ASPECT_RATIO(false));
@@ -482,7 +486,7 @@ void Host::handedBackWebs(int p, float dt) {
         GameMxcsr game;
         webs = trav_->handedBack(dt, toMsm2(at), toMsm2({v.x * dt, v.y * dt, v.z * dt}));
     }
-    if (webs) webFrame(p, *webs, nullptr, nullptr, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt);
+    if (webs) webFrame(p, *webs, nullptr, nullptr, renderedCamera(), CAMERA::GET_FINAL_RENDERED_CAM_FOV(), dt, false);
 }
 
 Host::GtaPlayer Host::gtaPlayer(int p) const {
@@ -809,7 +813,7 @@ void Host::tick() {
     last_.cameraWritten = true;
 
     wings_.frame(p, o.wings && wingsMesh);
-    webFrame(p, *o.webs, o.cineWebs, o.blankets, o.camera, o.cameraFov, dt);
+    webFrame(p, *o.webs, o.cineWebs, o.blankets, o.camera, o.cameraFov, dt, o.webNearOnPose);
     threats_.apply(p, *o.threats, o.camera, dt);
     airPrev_ = o.anim.move != Move::Ground;
     if (control_ == ControlMode::Traversal) {
