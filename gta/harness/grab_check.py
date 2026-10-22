@@ -139,6 +139,39 @@ def keep(trial: int) -> int:
     return trial
 
 
+def hands_report() -> str:
+    """The air throw's lines against his hands (docs/log/claude-airhands.md; MSM2's two-handed throw has a line from each hand): per hand, the distance of the nearest live line's
+    near end (combat_webs.csv near_*) to that hand's bone (the pedbones csv's h_r_hand / h_l_hand, logged through the carry), median and worst over the frames; and the pull: the
+    carried ped's pelvis against his, the frames from the first logged one to within 2 m, the peak step and the last three steps (m a frame). FAIL when a hand has no line within 0.15 m."""
+    import statistics
+
+    pb = {int(r["frame"]): r for r in read_csv("combat_pedbones.csv")}
+    webs: dict[int, list[dict]] = {}
+    for r in read_csv("combat_webs.csv"):
+        webs.setdefault(int(r["frame"]), []).append(r)
+
+    def at(r: dict, n: str) -> tuple[float, float, float]:
+        return float(r[n + "_x"]), float(r[n + "_y"]), float(r[n + "_z"])
+
+    out, bad = [], False
+    for side, bone in (("right", "h_r_hand"), ("left", "h_l_hand")):
+        d = [min(math.dist((float(w["near_x"]), float(w["near_y"]), float(w["near_z"])), at(r, bone)) for w in webs[f]) for f, r in pb.items() if f in webs]
+        if not d:
+            out.append(f"{side} hand: no line")
+            bad = True
+            continue
+        bad |= statistics.median(d) > 0.15
+        out.append(f"{side} hand: nearest line {statistics.median(d):.3f} m median, {max(d):.3f} worst over {len(d)} frames")
+    fr = sorted(pb)
+    ped = [at(pb[f], "pelvis") for f in fr]
+    dist = [math.dist(ped[i], at(pb[f], "h_pelvis")) for i, f in enumerate(fr)]
+    end = next((i for i, v in enumerate(dist) if v < 2.0), len(dist) - 1)
+    steps = [math.dist(ped[i], ped[i - 1]) for i in range(1, end + 1)]
+    if steps:
+        out.append(f"pull: {end} frames from {dist[0]:.1f} m to within 2 m, peak step {max(steps):.2f} m at frame {steps.index(max(steps)) + 1}, last three {', '.join(f'{v:.2f}' for v in steps[-3:])}")
+    return ("HANDS FAIL " if bad else "HANDS ") + "; ".join(out)
+
+
 def ends_report(label: str, target: int, kind: str, trial: int = 0) -> None:
     """Where the grab's web lines end against the target's body, by the hero's state (docs/log/claude-weblineend.md). Reads the live csvs (combat*.csv), or trial N's kept copies.
     The body: a ped's from the bone csv (the segment from a leg's length under the pelvis to the head; the world csv's origin without it), a vehicle's its centre. A line is
@@ -456,6 +489,7 @@ def mode_roof(a: argparse.Namespace) -> None:
         if pb and "h_pelvis_x" in pb[0]:
             res = body_clearance.analyse(pb, rows, "web_whip")
             print("BODIES " + body_clearance.summary(res, 0.0), flush=True)
+            print(hands_report(), flush=True)
     keep(1)
     g.send(f"delete {ped}")
 
