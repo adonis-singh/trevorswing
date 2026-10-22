@@ -25,6 +25,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "harness"))
 CACHE = ROOT / "data/scratch/claude-fincam/cache"
 FPS = 60.0
+WEB_DEAF = 0.11  # seconds: the finishers' web line manager hears no StartWebLineEvent before this clip time (HostMeleeWebLines::kDeaf)
 HOOKS = {"nav_hero", "wt_upd", "state_enter", "hero_update", "ts_update", "cam_cm", "ak_post_event", "wam_mkmove",
          "wam_start", "cc_pick", "imp_vib", "cc_mupd", "cc_animstate", "cc_pickclip", "cc_syncanchor", "cc_vf13"}
 
@@ -795,11 +796,12 @@ def bar_webs(P: Pair):
     if got is None:
         return UNKNOWN, f"{stem}: not in the install's asset list"
     dur, ev = got
-    want = sorted(t for t, kind, _ in ev if kind != "stop")
+    # a StartWebLineEvent in the first WEB_DEAF s of the clip spawns no rope in MSM2 (Kill_v13's 0.100 s: dev/airwebs-8 and -16; docs/log/claude-airwebs.md), so the host draws none
+    want = sorted(t for t, kind, _ in ev if kind != "stop" and not (kind == "line" and t < WEB_DEAF))
     strands = host_strands(P.h, (P.a, P.b))
     if strands is None:
         return UNKNOWN, "no combat_webs.csv in the session"
-    kinds = " ".join(sorted(f"{kind}@{t:.2f}" for t, kind, _ in ev if kind != "stop"))
+    kinds = " ".join(sorted(f"{kind}@{t:.2f}" for t, kind, _ in ev if kind != "stop" and not (kind == "line" and t < WEB_DEAF)))
     if not want:
         return (PASS if not strands else UNKNOWN), f"{stem}: the install shows no web strand; the host drew {len(strands)}"
     first = [a for _, a, _ in strands]
