@@ -79,9 +79,11 @@ FILE* g_world = nullptr;
 FILE* g_webs = nullptr;
 FILE* g_pedBones = nullptr;  // <name>_pedbones.csv: the bone tags of kPedBones for the ped the bot host drives (the first of enemyRow), world x y z
 int g_boneCount = 0;
-// SKEL_Pelvis, SKEL_Spine3 (the chest), SKEL_Head, and the right and left upper arm, forearm and hand: GTA's bone tags.
-constexpr int kPedBones[] = {11816, 24818, 31086, 40269, 28252, 57005, 45509, 61163, 18905};
-constexpr const char* kPedBoneNames[] = {"pelvis", "chest", "head", "r_upper", "r_fore", "r_hand", "l_upper", "l_fore", "l_hand"};
+// SKEL_Pelvis, SKEL_Spine3 (the chest), SKEL_Head, and the right and left upper arm, forearm and hand: GTA's bone tags. The hero's same bones follow the ped's in each row (h_*).
+// then (appended, the first nine keep their columns) SKEL_Neck_1, the clavicles, SKEL_Spine0, the thighs, calves, feet and toes of the right and left leg.
+constexpr int kPedBones[] = {11816, 24818, 31086, 40269, 28252, 57005, 45509, 61163, 18905, 39317, 10706, 64729, 23553, 51826, 36864, 52301, 61007, 58271, 63931, 14201, 2108};
+constexpr const char* kPedBoneNames[] = {"pelvis", "chest", "head", "r_upper", "r_fore", "r_hand", "l_upper", "l_fore", "l_hand",
+                                         "neck", "r_clav", "l_clav", "spine0", "r_thigh", "r_calf", "r_foot", "r_toe", "l_thigh", "l_calf", "l_foot", "l_toe"};
 constexpr float kWorldRadius = 80.0f, kWorldRadiusVehicles = 250.0f;  // vehicles farther out too: a helicopter pulled from 170 m (grabcam_report.py)
 
 void flushLog() {
@@ -458,6 +460,10 @@ void logTick() {
             fprintf(g_pedBones, "%d,%d", frame, bot);
             for (int tag : kPedBones) {
                 const V3 bp = v3(PED::GET_PED_BONE_COORDS(bot, tag, 0.0f, 0.0f, 0.0f));
+                fprintf(g_pedBones, ",%.4f,%.4f,%.4f", bp.x, bp.y, bp.z);
+            }
+            for (int tag : kPedBones) {  // and the hero's own, for the body-to-body clearance of the air throw (grab_check.py bodies)
+                const V3 bp = v3(PED::GET_PED_BONE_COORDS(p, tag, 0.0f, 0.0f, 0.0f));
                 fprintf(g_pedBones, ",%.4f,%.4f,%.4f", bp.x, bp.y, bp.z);
             }
             fprintf(g_pedBones, "\n");
@@ -858,6 +864,7 @@ void handle(long id, const std::vector<std::string>& a) {
             g_pedBones = open("_pedbones");
             fprintf(g_pedBones, "frame,ped");
             for (const char* n : kPedBoneNames) fprintf(g_pedBones, ",%s_x,%s_y,%s_z", n, n, n);
+            for (const char* n : kPedBoneNames) fprintf(g_pedBones, ",h_%s_x,h_%s_y,h_%s_z", n, n, n);
             fprintf(g_pedBones, "\n");
             msm2host::answers::open(g_dir + "\\" + a[1] + "_answers.bin");
             // Host::tick retains the actual pad read and its dt even while GTA owns locomotion.
