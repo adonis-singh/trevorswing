@@ -307,6 +307,7 @@ struct Result {
         bool pose = false;
         std::string fireStatus;  // fireAnimStatus(): the plugin's fire_anim= field
         Vec3 handR{}, handL{}, chest{};
+        Vec3 webEndR{};  // igLoc_RT_webEnd in the world (the pose's locator times the hero's actor matrix): where the air throw holds the person
         Vec3 wristR{}, wristL{};  // the hand joints (RT_wrist / LF_wrist) in the chest joint's frame
         Vec3 wristRBody{}, wristLBody{};  // the same joints in model space relative to the pelvis joint (what a viewer sees: the torso's motion included)
         bool has(uint32_t cls, float* weight = nullptr) const {
@@ -434,6 +435,10 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
                 };
                 af.pose = true;
                 af.handR = loc("igLoc_RT_webEnd"), af.handL = loc("igLoc_LF_webEnd"), af.chest = loc("igLoc_chest");
+                {
+                    const Mat4 we = msm2::Mul(pose->Locator(anim.nativeRig(), msm2::assets::NameHash("igLoc_RT_webEnd")), out.actor);
+                    af.webEndR = {we.r[3].x, we.r[3].y, we.r[3].z};
+                }
                 const Mat4 c = pose->Joint(msm2::assets::NameHash("chest"));
                 const auto inChest = [&](const char* name) {
                     const Mat4 m = pose->Joint(msm2::assets::NameHash(name));
