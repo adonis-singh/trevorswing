@@ -162,6 +162,14 @@ int main() {
         Check(nearest >= 6.0f && last.position.y > 8.0f, "held short by the wall the camera is raised to " + std::to_string(last.position.y) + " m and the orbit's centre never comes nearer than " + std::to_string(nearest) + " m");
         const Pose need = aim(last.position, last.yaw, points(s));
         Check(last.fov >= need.fov * 0.97f || last.fov >= kMaxFov * 0.97f, "the lens widens to hold both (" + std::to_string(last.fov * 57.3f) + " degrees, the framing needs " + std::to_string(need.fov * 57.3f) + ")");
+        // The wall is gone: the camera goes out at most 8 m/s (and the lift comes down at most 10 m/s) until it is where its spring is.
+        float outMost = 0.0f;
+        for (int i = 0; i < 400; ++i) {
+            const Pose& p = cam.frame(on, 1.0f / 60.0f, nullptr);
+            outMost = std::fmax(outMost, Dist3(p.position, last.position));
+            last = p;
+        }
+        Check(outMost <= 12.0f / 60.0f && last.back > 20.0f, "when the wall is gone the camera goes out at most " + std::to_string(outMost * 60.0f) + " m/s (to " + std::to_string(last.back) + " m back)");
     }
     {  // 7b. The subject changes at once (a car's camera, then a helicopter's size: 11 m back to 21 m): the camera comes by its spring, not in one frame and not instantly late.
         Subject s = Car(50.0f);
