@@ -82,3 +82,41 @@ Rig [run] (webstrike_host 1h, webthrow_host 6, against the staged graph dir; aga
 0x5f20b9f2 as before (3 + 53 + 139 frames), none of the air's; air grab at 20 m: pull 10 frames, throw 65, none of the ground's, no spin, web_whip 90 frames (ground 208), the ped goes round him 1.37 turns, his
 height holds; a vehicle from 30 / 60 m: line fire, pull and throw classes of the air's. Mutants [run]: air off: 1 FAIL; spin phase kept: 1 FAIL; clip's vertical motion kept: 3 FAIL (1.6 m of change);
 no minimum turn: 1 FAIL (0.71 turns).
+
+## Live [run] (one boot of this branch's plugin at HEAD 794500226 / the main build 2ae9fd275 for "before"; gta/harness/grab_check.py; sessions data/gta/sessions/before_* / after_*)
+
+Lines (Task 3): ends_report now follows the ped the grab took (the bone csv names it; Legion Square is full of peds and the grab does not always take the one spawned).
+- Roof, a ped 14 m past the edge (grab_check roof): before (main): web_line_fire 26 frames and ONE line; its far end during the line fire ended 24 .. 37 m from every ped (on the ground); only the
+  rope that followed the ped later was on it. After: the lines are on the grabbed ped through web_line_fire, web_whip and the fall after the throw (0.31 / 0.77 / 0.67 m from the ped's body); in the
+  first run two lines (rope 0 median 0.39 m, max 0.49 from the ped's origin, rope 1 median 0.88 m = its neck), in two later runs one line drawn (web_line_fire 26 frames as before). Seen in the 10 per second sheet
+  (data/scratch/claude-airgrab/out/sheet_roof_grab_10fps.jpg): the thin web from his hand runs to the ped (a blue-shirted one) in the street, which comes up the line, goes round him and is thrown; the line
+  follows it all the way. Not fixed / unexplained: the line fire of that scene is 26 frames in some runs and 50 in others, and then draws one line, not two (before: the same split).
+- Close range on flat ground, 1 / 1.5 / 3 m [run, before and after]: no difference in the metric (lines within 0.7 .. 0.8 m of the body segment through the swing, before and after): the user's
+  "attaches web to the ground next to them" at close range was NOT reproduced on flat ground with the main build, so the live before / after cannot show the fix there; the rig (weblineend_host) reproduces it
+  (lines 3.5 .. 49 m off without the fix). Seen in data/scratch/claude-airgrab/out/sheet_close_8fps.jpg: both lines run to the ped's body while he is swung round at 1 m. What I could not find is the case
+  the user had (a step or a kerb under the target, a ped lying, a slope): not tried.
+Helicopter pull (Task 2), a Maverick hovering 60 up / 80 ahead (it sagged to 64 m), camera pitched up by the right stick, Y held 3 s:
+- Before (main): the pull moves the helicopter at a steady 145 .. 157 m/s for 26 frames, then slows (80 .. 4 m/s over 15 frames): 0.62 s from 67 m out / 36 m up to the circle (the part before the first
+  logged frame is missing). Cause found: GTA's physics does not move an entity faster than about 150 m/s whatever velocity it is given: a plateau at exactly that speed.
+- After, first plugin (velocity only): the same 145 .. 156 m/s plateau (the new path's 200 .. 260 m/s peak was lost to the cap). Fix: CrossGame::carryMove places the entity on its place beyond 100 m/s, the
+  capped velocity along: the log then alternates 98 m/s (physics) and 220 .. 264 m/s (placed) frame by frame (the host steps every other game frame), about 170 m/s on average at the jerk and slowing to 60 m/s over the
+  last 12 frames; 0.62 s from 66 m out / 37 m up; frames at 20 per second (sheet_heli_pull_20fps.jpg, 0.05 s a tile): the helicopter hangs high with its nose pitching (the strain; 5 tiles), drops in an arc
+  toward his head over about 5 tiles (0.25 s), swings past him at head height and round (tail swinging, rotor blurred), the web following it from his hands; the pull is brief: about 0.5 s of motion. Seen at
+  full speed in helicopter_yanked_down_new_pull.mp4 [frames only: I looked at the sheets, not played the video; its sound was not listened to]. Trevor's health 500 throughout.
+- Car (a frozen Sultan), Y held 3 s: 50 m: it comes in at 100 .. 120 m/s for about 12 frames and slows to nothing at 5 m: about 0.65 s (before about 0.7 s); the log does not show the tumble; 10 m: the pull is under one
+  metre a frame (69 m/s at most), the jerk was not caught by the 1 m a frame detector. A parked car that is frozen cannot be strained or tumbled before the carry takes it (carryTake at the hit test unfreezes it).
+Air throw (Task 1): NOT live: the clips are not in the installed pack (only the lead installs it); the roof clip above plays the ground classes in the air. The retargeted pose is in sheet_throwdown_side.png.
+
+## Files changed (all [ours]; nothing under port/)
+gta/plugin/src/msm2host: webropes.cpp / .h, ported.cpp (grabbedVehicle, shake hook, hang drops vertical root motion, WebWhipFrame::air), ported.h (hasBakedClass), swing_anim_graph.h, whipcarry.h (yanked pull, reaction, strain,
+minTurn), webwhip.cpp / .h (air classes, lean, shakes), traversal.h / world.h / world.cpp (carryLean, Carryable::aircraft), crossgame.h / .cpp (carryLean, carryMove placing beyond 100 m/s);
+anim/bake_classes.py (ENEMY_CLASSES + the air throw's two classes); gta/harness/grab_check.py (reach --lift/--video, ends_report, pull_report); tests/host: weblineend_host.cpp (new), ped_world.h, webthrow_host.cpp
+(test 7 rewritten, test 6 air classes), webstrike_host.cpp (1h).
+
+## Not done / unsure
+- The air throw was never seen on Trevor (pack not installed). The throw clip carries 3.35 m of forward root motion: with the hang only the vertical is dropped, so he travels forward during the move (the rig does not
+  measure his horizontal travel); the pose is a big arch and a crouch: whether the user finds it more "midair" than the ground whip is his to say. The person's pull in the air keeps the ground's ease.
+- A vehicle grabbed in the air keeps the ground's prepare clip (WebSling_Spin_Prepare) for its hold.
+- The camera shakes (heavy at the jerk, medium at the catch) are not checked offline; not looked for in the clip.
+- The lean/tumble on a real car and the strain on a helicopter: the clip shows the helicopter pitching during the hold, but GTA's own hover control also moves it; I did not separate the two.
+- The close-range failure the user saw is not reproduced live (above); the fix is verified in the rig and on the roof.
