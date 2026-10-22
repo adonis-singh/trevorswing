@@ -73,7 +73,7 @@ inline Mat4 matrixOf(const Vec3& p, float yaw, float pitch) {
     return {{{left.x, left.y, left.z, 0.0f}, {up.x, up.y, up.z, 0.0f}, {f.x, f.y, f.z, 0.0f}, {p.x, p.y, p.z, 1.0f}}};
 }
 
-// The points the picture has to hold: his feet and head, the thing's box now (6 points), and the box on the orbit (the thing's centre at four bearings round him, 6 points each).
+// The points the picture has to hold: his feet and head, the thing's box now (6 points), and the orbit (the thing's centre at four bearings round him, top and bottom).
 inline std::vector<Vec3> points(const Subject& s) {
     std::vector<Vec3> out;
     const auto box = [&](const Vec3& c) {
@@ -85,10 +85,10 @@ inline std::vector<Vec3> points(const Subject& s) {
     out.push_back({s.hero.x, s.hero.y - 0.1f, s.hero.z});
     out.push_back({s.hero.x, s.hero.y + kHeroHeight, s.hero.z});
     box(s.thing);
-    if (s.circle > 0.0f) {
+    if (s.circle > 0.0f) {  // the orbit: the thing's centre (its height's extent too) at four bearings; its width is the clearance of backFor (a thing passing near the lens is momentary)
         const Vec3 o{s.hero.x, s.hero.y + s.orbitY, s.hero.z};
-        box({o.x + s.circle, o.y, o.z}), box({o.x - s.circle, o.y, o.z});
-        box({o.x, o.y, o.z + s.circle}), box({o.x, o.y, o.z - s.circle});
+        for (const Vec3 d : {Vec3{s.circle, 0, 0}, Vec3{-s.circle, 0, 0}, Vec3{0, 0, s.circle}, Vec3{0, 0, -s.circle}})
+            out.push_back({o.x + d.x, o.y + s.halfH, o.z + d.z}), out.push_back({o.x + d.x, o.y - s.halfH, o.z + d.z});
     }
     return out;
 }

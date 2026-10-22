@@ -1739,7 +1739,7 @@ int main(int argc, char** argv) {
     }
     {  // 7. [ours] The pull of a far vehicle (the user, 2026-10-15: "i cant really do it on helis ... they're so high up"; 2026-10-22: "for heli, it coming closer is way too boring and
        //    same-y. you put a web on it and it just moves in a straight line towards trevor at like 10 meters per second or whaetever, it feels bad"). The hero on the ground, a vehicle `up` m
-       //    above the floor and `ahead` m ahead (a helicopter's box: half 8 m, 2 m high; a car's: half 2.3 m, 0.7 m). Whipcarry.h: a jerk (the drop starts at 2.5 mean speeds), a
+       //    above the floor and `ahead` m ahead (a helicopter's box: half 9.3 m, 2 m high, the Maverick's as the live game answers; a car's: half 2.3 m, 0.7 m). Whipcarry.h: a jerk (the drop starts at 2.5 mean speeds), a
        //    pendulum fall and a late reel-in, sweeping round him, in under a second from 60 m on; the thing leans toward him and swings back, a helicopter's tail swings, a car tumbles; before the
        //    jerk the line strains. Per frame, with `trace` (argv[5]): the thing's place seen from the hero and its speed.
         struct Case {
@@ -1747,8 +1747,8 @@ int main(int argc, char** argv) {
             bool aircraft;
             const char* what;
         };
-        for (const Case c : {Case{30.0f, 30.0f, 8.0f, 2.0f, true, "helicopter"}, Case{60.0f, 60.0f, 8.0f, 2.0f, true, "helicopter"}, Case{60.0f, 80.0f, 8.0f, 2.0f, true, "helicopter"},
-                             Case{100.0f, 120.0f, 8.0f, 2.0f, true, "helicopter"}, Case{0.7f, 50.0f, 2.3f, 0.7f, false, "car"}, Case{0.7f, 10.0f, 2.3f, 0.7f, false, "car"}}) {
+        for (const Case c : {Case{30.0f, 30.0f, 9.3f, 2.0f, true, "helicopter"}, Case{60.0f, 60.0f, 9.3f, 2.0f, true, "helicopter"}, Case{60.0f, 80.0f, 9.3f, 2.0f, true, "helicopter"},
+                             Case{100.0f, 120.0f, 9.3f, 2.0f, true, "helicopter"}, Case{0.7f, 50.0f, 2.3f, 0.7f, false, "car"}, Case{0.7f, 10.0f, 2.3f, 0.7f, false, "car"}}) {
             FloorWorld w;
             w.hasVehicle = true;
             w.vehicle = {World::Carryable::Kind::Vehicle, c.half, c.halfHeight, {0.0f, c.up, c.ahead}, c.aircraft};
