@@ -23,6 +23,10 @@
 using namespace msm2host;
 using namespace msm2host::pedrig;
 
+struct Spot {
+    float x, z;
+};
+
 int main(int argc, char** argv) {
     if (argc < 5) {
         std::fprintf(stderr, "usage: webstrike_host <high_swings.tst> <anim graph dir> <MSM2 install> <react_hunter.twam>\n");
@@ -340,6 +344,8 @@ int main(int argc, char** argv) {
                 // [ours] The person hangs on the clip's own web end (whipcarry.h followEnd; the user, 2026-10-22, "the web doesn't go with the animation"): from the end of the pull to the
                 // release the ped's place is the pose's RT_webEnd times the hero's actor matrix, and it gets there without a step.
                 Check(r.ropeLog.size() == r.animFrames.size(), name + ": a rope log row for every frame");
+                // The pose is one step behind the carry's (0.35 m), and the body clearance (bodyclear.h) may hold him out of the hero's body: at most kBodyMargin's push twice over.
+                const float kOnEnd = 0.35f + 2.0f * kBodyMargin;
                 int onEnd = 0, run = 0, longest = 0;
                 float worst = 0.0f, biggestStep = 0.0f, lastDist = -1.0f;
                 Vec3 prevPed{};
@@ -347,7 +353,7 @@ int main(int argc, char** argv) {
                 for (size_t i = first; i < last && i < r.ropeLog.size() && i < r.animFrames.size(); ++i) {
                     const Vec3 p = {r.ropeLog[i].ped.x, r.ropeLog[i].ped.y + 0.95f, r.ropeLog[i].ped.z}, e = r.animFrames[i].webEndR;  // the ped's pelvis: 0.95 m over its feet (webwhip.cpp kPedHold)
                     const float d = std::sqrt((p.x - e.x) * (p.x - e.x) + (p.y - e.y) * (p.y - e.y) + (p.z - e.z) * (p.z - e.z));
-                    if (d < 0.35f) arrived = true, ++onEnd, ++run, longest = std::max(longest, run);
+                    if (d < kOnEnd) arrived = true, ++onEnd, ++run, longest = std::max(longest, run);
                     else run = 0;
                     if (arrived && run > 0) {
                         worst = std::fmax(worst, d);
@@ -355,7 +361,7 @@ int main(int argc, char** argv) {
                     }
                     prevPed = p, lastDist = d;
                 }
-                std::printf("      on the web end (within 0.35 m: the pose is one step behind the carry's): %d of %zu web_whip frames, the longest run %d, the largest step of the ped on it %.2f m, last distance %.2f\n", onEnd, last - first, longest, biggestStep, lastDist);
+                std::printf("      on the web end (within %.2f m: the pose is one step behind the carry's, and the body clearance's push): %d of %zu web_whip frames, the longest run %d, the farthest on it %.2f m, the largest step of the ped on it %.2f m, last distance %.2f\n", kOnEnd, onEnd, last - first, longest, worst, biggestStep, lastDist);
                 Check(arrived && longest >= 40, name + ": the ped hangs on the pose's web end through the throw clip (longest run " + std::to_string(longest) + " frames)");
                 // The line from his right hand to the person, past the first 0.25 m, against his torso (pelvis - chest - head): the clip's own clearance is 0.29 m at the least; before
                 // this the ped went round him on a level ring and the line crossed his body for a quarter of the throw (roof_ped, 15 of 106 frames within 0.2 m).
@@ -406,12 +412,48 @@ int main(int argc, char** argv) {
                         nearGap = std::fmin(nearGap, gp);
                     }
                     std::printf("      the person's body against his: %d frames judged, the least gap %.3f m (at +%d), %d frames overlapping\n", judged, worstGap, worstAt, under);
-                    Check(judged >= 60 && worstGap >= 0.03f, name + ": the person's body never goes through his (least gap " + std::to_string(worstGap) + " m over " + std::to_string(judged) + " frames)");
+                    Check(judged >= 60 && worstGap >= 0.08f, name + ": the person's body never goes through his (least gap " + std::to_string(worstGap) + " m over " + std::to_string(judged) + " frames)");
                 }
             } else {
                 std::printf("      SKIP the air classes: %s has no WebSling_ThrowDown / _Intro (bake them: anim/bake_classes.py)\n", argv[2]);
                 Check(yank > 0 && airYank == 0 && airThrow == 0, name + ": without the bake the ground's classes stay");
             }
+        }
+    }
+    {  // 1i. [ours] The person's body against his in the air throw from other places (bodyclear.h; the user, 2026-10-22: "it just goes through trevor"): the ped ahead and a little to either side,
+       //     near and far, its body (the capsules over the joints both rigs share, as the host shows it) keeps a gap from his through the pull, the carry and the throw, and
+       //     once it is within 2 m of him it never steps more than 0.6 m a frame (the push is not a jump).
+        const Spot spots[] = {{0.0f, 20.0f}, {4.0f, 18.0f}, {-4.0f, 18.0f}, {0.0f, 28.0f}, {0.0f, 16.0f}};
+        for (const Spot& sp : spots) {
+            PedWorld w;
+            w.ped[7].m = PedAt(sp.x, sp.z);
+            Script sc = held;
+            sc.yFrames = 30, sc.frames = 700, sc.startHeight = 45.0f, sc.yFrom = 79;
+            const Result r = Run(argv, w, sc);
+            const std::string name = "Y held in free fall, ped at (" + std::to_string(int(sp.x)) + ", " + std::to_string(int(sp.z)) + ")";
+            size_t first = 0, frame = 0, last = 0;
+            for (const auto& [n, f] : r.states) {
+                if (n == "web_whip") first = frame, last = frame + size_t(f);
+                frame += size_t(f);
+            }
+            float worst = 1e9f, step = 0.0f;
+            int judged = 0;
+            Vec3 prev{};
+            bool havePrev = false;
+            for (size_t i = first; i < last && i < r.animFrames.size(); ++i) {
+                const Result::AnimFrame& a = r.animFrames[i];
+                if (!a.heroBody.valid || !a.pedBody.valid) continue;
+                worst = std::fmin(worst, bodyclear::gap(a.pedBody, a.heroBody)), ++judged;
+                const Vec3 p = a.pedBody.c[0].a, h = a.heroBody.c[0].a;
+                if (std::hypot(std::hypot(p.x - h.x, p.y - h.y), p.z - h.z) < 2.0f) {
+                    if (havePrev) step = std::fmax(step, std::hypot(std::hypot(p.x - prev.x, p.y - prev.y), p.z - prev.z));
+                    prev = p, havePrev = true;
+                } else {
+                    havePrev = false;
+                }
+            }
+            std::printf("      %s: web_whip %zu frames, %d judged, the least gap %.3f m, the largest step within 2 m of him %.2f m\n", name.c_str(), last - first, judged, worst, step);
+            Check(!r.threw && judged >= 40 && worst >= 0.08f && step < 0.6f, name + ": the person's body keeps a gap from his and moves without a step (gap " + std::to_string(worst) + " m, step " + std::to_string(step) + " m)");
         }
     }
     {  // 1e. The ped dies after the pick, while the lines are out (a bystander shoots him): a hold must not swing or kick a dead ped (World::carryable declines it, which left the kick

@@ -427,6 +427,9 @@ def mode_roof(a: argparse.Namespace) -> None:
             break
         time.sleep(0.02)
     g.send("pad off")
+    if a.sidecam:
+        dx, dy, dz, fov = a.sidecam.split("/")
+        g.send(f"cam rel {dx} {dy} {dz} {fov}")
     if a.pre_look:
         prx, pry, psecs = (float(v) for v in a.pre_look.split("/"))
         g.send(f"pad rx={prx} ry={pry}")
@@ -435,6 +438,8 @@ def mode_roof(a: argparse.Namespace) -> None:
     time.sleep(a.wait)
     press(a.hold, 6.0, a.look)
     g.send("log off")
+    if a.sidecam:
+        g.send("cam off")
     if cap:
         cap.stop()
     rows = read_csv("combat.csv")
@@ -444,6 +449,13 @@ def mode_roof(a: argparse.Namespace) -> None:
     if zs:
         print(f"   z in web_whip: first {zs[0]:.2f} last {zs[-1]:.2f} min {min(zs):.2f} max {max(zs):.2f}; roof z {rz:.2f}, street z {pz:.2f}", flush=True)
     ends_report(f"{a.kind} off a roof, {a.dist:g} m past the edge", ped, a.kind)
+    if a.kind == "ped":
+        import body_clearance  # the carried person's capsules against his (docs/log/claude-airbody.md)
+
+        pb = read_csv("combat_pedbones.csv")
+        if pb and "h_pelvis_x" in pb[0]:
+            res = body_clearance.analyse(pb, rows, "web_whip")
+            print("BODIES " + body_clearance.summary(res, 0.0), flush=True)
     keep(1)
     g.send(f"delete {ped}")
 
@@ -538,6 +550,7 @@ def main() -> None:
     r4.add_argument("--pre-look", default="0/-1/0.3")
     r4.add_argument("--look", default="")
     r4.add_argument("--roof-near", default="", help="X,Y: where fall_swing.find_roof looks for a roof edge (default: Legion Square +20, -40)")
+    r4.add_argument("--sidecam", default="", help="DX/DY/DZ/FOV: a scripted camera on Trevor's side, in his frame, from the fall on (docs/log/claude-airbody.md: the bodies seen from beside)")
     r4.add_argument("--video", action="store_true")
     r4.add_argument("--sound", action="store_true")
     r3 = sub.add_parser("heli")

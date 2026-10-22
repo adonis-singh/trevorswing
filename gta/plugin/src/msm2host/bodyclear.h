@@ -28,7 +28,7 @@ struct Body {
 };
 
 // Metres beyond the capsules' own radii that the bodies are kept apart (the capsules are a fit to a GTA ped's mesh, a hand's width at the torso).
-inline constexpr float kBodyMargin = 0.05f;
+inline constexpr float kBodyMargin = 0.12f;
 
 namespace bodyclear {
 
