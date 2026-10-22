@@ -144,6 +144,10 @@ def ends_report(label: str, target: int, kind: str, trial: int = 0) -> None:
             return list(csv.DictReader(open(SDIR / f"trial_{trial:02d}{name}.csv")))
         return read_csv(f"combat{name}.csv")
 
+    if kind == "ped":  # the grab takes the ped the pick chose, not always the one spawned for it (Legion Square is full of peds): the bone csv logs that one
+        carried = {int(r["ped"]) for r in rows("_pedbones")}
+        if len(carried) == 1:
+            target = carried.pop()
     pos: dict[int, tuple[float, float, float]] = {}
     for r in rows("_world"):
         if int(r["id"]) == target:
