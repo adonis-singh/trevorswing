@@ -1003,17 +1003,19 @@ void handle(long id, const std::vector<std::string>& a) {
                                return true;
                            }});
     } else if (c == "spawn_ped" || c == "spawn_ped_in_vehicle") {
-        // spawn_ped model x y z h | spawn_ped_in_vehicle model vehicle seat (-1 = driver)
+        // spawn_ped model x y z h [type] | spawn_ped_in_vehicle model vehicle seat (-1 = driver); type: GET_PED_TYPE's (default 26, a mission ped; the
+        // ambient crowd is 4 civmale / 5 civfemale)
         Hash model = MISC::GET_HASH_KEY(a.at(1).c_str());
         STREAMING::REQUEST_MODEL(model);
         bool inVehicle = c == "spawn_ped_in_vehicle";
         V3 t = inVehicle ? V3{} : V3{f(a, 2), f(a, 3), f(a, 4)};
         float h = inVehicle ? 0 : f(a, 5);
         int veh = inVehicle ? n(a, 2) : 0, seat = inVehicle ? n(a, 3) : 0;
-        g_tasks.push_back({id, [id, model, t, h, inVehicle, veh, seat]() {
+        const int pedType = !inVehicle && a.size() > 6 ? n(a, 6) : 26;
+        g_tasks.push_back({id, [id, model, t, h, inVehicle, veh, seat, pedType]() {
                                if (!STREAMING::HAS_MODEL_LOADED(model)) return false;
                                Ped ped = inVehicle ? PED::CREATE_PED_INSIDE_VEHICLE(veh, 26, model, seat, false, false)
-                                                   : PED::CREATE_PED(26, model, t.x, t.y, t.z, h, false, false);
+                                                   : PED::CREATE_PED(pedType, model, t.x, t.y, t.z, h, false, false);
                                STREAMING::SET_MODEL_AS_NO_LONGER_NEEDED(model);
                                reply(id, "ok", fmt("ped=%d", ped));
                                return true;
@@ -1040,6 +1042,13 @@ void handle(long id, const std::vector<std::string>& a) {
         Entity e = n(a, 1);
         reply(id, "ok", entityDesc(e) + " pos=" + fmtv(v3(ENTITY::GET_ENTITY_COORDS(e, true))) +
                             " vel=" + fmtv(v3(ENTITY::GET_ENTITY_VELOCITY(e))));
+    } else if (c == "pedwatch") {
+        // pedwatch ped: the frame and what the harness needs to see a ped's fate (combat_check-style sessions, pedreact_check.py)
+        Ped e = n(a, 1);
+        reply(id, "ok",
+              fmt("frame=%d health=%d dead=%d ragdoll=%d type=%d model=0x%08X speed=%.2f scenario=%d", MISC::GET_FRAME_COUNT(), ENTITY::GET_ENTITY_HEALTH(e),
+                  PED::IS_PED_DEAD_OR_DYING(e, true) ? 1 : 0, PED::IS_PED_RAGDOLL(e) ? 1 : 0, PED::GET_PED_TYPE(e), uint32_t(ENTITY::GET_ENTITY_MODEL(e)),
+                  ENTITY::GET_ENTITY_SPEED(e), PED::IS_PED_USING_ANY_SCENARIO(e) ? 1 : 0));
     } else if (c == "cam") {
         if (a.at(1) == "off") {
             CAMERA::RENDER_SCRIPT_CAMS(false, false, 0, true, false, 0);
