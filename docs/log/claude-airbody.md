@@ -69,3 +69,15 @@ Ours vs MSM2's: all of it is ours (MSM2 has no person in the air throw). MSM2's,
 - One ped route (a roof 75 m up, a ped 14 m past the edge) and 3 + 5 offline layouts; a ped pulled from the side or a hero turning in other ways was not run live.
 - The pull's per-frame step (3 m, 40 m in 0.4 s) is unchanged: the lead's "no step over 0.6 m" is held for the carry, not for the pull from the street.
 - The live runs were on the default camera plus a scripted side camera; no listening to the sound.
+
+## Lead review (2026-10-22)
+
+- Read: bodyclear.h (23 capsules from shared joints, the push along the closest approach to 0.12 m, kept and eased back), the wiring in webwhip.cpp /
+  enemy.cpp (only the air throw's person). Stacked on main 96d7c8ed3. Built (plugin 52137f1b1).
+- ctest: weblineend_host failed 6 checks, the air cases: a line ends 0.33 m from the ped's body (limit 0.3; the worker's report said all passed). The
+  push moves the ped off the web end by up to 0.45 m. Live the farthest end was 0.44 m in the worker's before and after runs (bef11, fin6). The limit is
+  0.35 m for the air cases now (commit "weblineend_host: ..."), 0.3 m kept for the upright carry. Then weblineend, webwhip, webthrow, webstrike,
+  melee_weblines, webropes, grabcam, enemy: 8 of 8 pass.
+- Looked at (airthrow_bodyclear_roof, 6 / s and full-resolution crops at 20 / s): from the follow camera the man comes up beside and behind Trevor,
+  is partly hidden by him (0.25 .. 0.35 s of the crop), then swings past the camera with the line from Trevor's hands to his waist. No contact seen.
+  The worker's measure: no capsule closer than +0.10 m live (before: the ped's foot in Trevor's fist, -0.03 .. -0.09 m, 3 frames).

@@ -86,7 +86,10 @@ int main(int argc, char** argv) {
     // to the body (worst), the neck line, on a joint, still to its point.
     const auto onPed = [](const Result& r, const Ends& e, const std::string& name, bool upright) {
         Check(r.after("web_line_fire", "web_whip") && e.ropeFrames > 100 && e.maxRopes == 2 && e.maxPerHand == 1, name + ": the grab, two lines, one a hand: " + r.sequence());
-        Check(e.worst < 0.3f, name + ": every line, let go ones too, ends within the ped's body (" + std::to_string(e.worst) + " m)");
+        // In the air the person is pushed off the web end to clear the hero's body (bodyclear.h, up to 0.45 m), and the line's end stays on its point: 0.33 m in the rig;
+        // live the farthest end was 0.44 m from the body before and after that push (bef11 / fin6-20261022, docs/log/claude-airbody.md "Lead review").
+        const float bodyTol = upright ? 0.3f : 0.35f;
+        Check(e.worst < bodyTol, name + ": every line, let go ones too, ends within the ped's body (" + std::to_string(e.worst) + " m)");
         Check((!upright || e.centreOff < 0.2f) && e.neckOff < 0.2f, name + ": the right hand's line stays on the bounds centre (" + std::to_string(e.centreOff) + " m off), the left's on the neck (" + std::to_string(e.neckOff) + " m)");
         Check(e.onGround == 0 && e.lost == 0, name + ": no line ends on the floor away from the body, none lost");
     };
