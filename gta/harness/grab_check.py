@@ -209,6 +209,43 @@ def ends_report(label: str, target: int, kind: str, trial: int = 0) -> None:
         print(f"   first off: line {rope} frame {f} ({st}) far end {far[0]:.2f},{far[1]:.2f},{far[2]:.2f} target {p[0]:.2f},{p[1]:.2f},{p[2]:.2f} ({d:.2f} m)", flush=True)
 
 
+def pull_report(label: str, target: int, trial: int = 0) -> None:
+    """The pull of a far vehicle frame by frame (docs/log/claude-airgrab.md): from the first frame of web_whip on, the target's place seen from Trevor (horizontal distance, height) and
+    its speed (m/s over the game's frame time), until it is within 2 m of its circle's radius and height, i.e. its speed stops falling toward him. Prints the jerk (the first frame it moves
+    more than 1 m), the arrival and every frame's speed; ends with the largest, and how long the pull took."""
+    def rows(name: str) -> list[dict]:
+        if trial:
+            return list(csv.DictReader(open(SDIR / f"trial_{trial:02d}{name}.csv")))
+        return read_csv(f"combat{name}.csv")
+
+    hero = {int(r["frame"]): (float(r["x"]), float(r["y"]), float(r["z"]), float(r["game_ms"]), r["host"]) for r in rows("")}
+    tgt = {int(r["frame"]): (float(r["x"]), float(r["y"]), float(r["z"])) for r in rows("_world") if int(r["id"]) == target}
+    frames = [f for f in sorted(hero) if f in tgt and hero[f][4] == "web_whip"]
+    if len(frames) < 3:
+        print(f"PULL {label}: no web_whip frames with the target in the world csv", flush=True)
+        return
+    out = []
+    for f0, f1 in zip(frames, frames[1:]):
+        dt = (hero[f1][3] - hero[f0][3]) / 1000.0
+        if dt <= 0:
+            continue
+        v = math.dist(tgt[f1], tgt[f0]) / dt
+        d = (tgt[f1][0] - hero[f1][0], tgt[f1][1] - hero[f1][1], tgt[f1][2] - hero[f1][2])
+        out.append((f1, v, math.hypot(d[0], d[1]), d[2], dt))
+    move = next((i for i, o in enumerate(out) if o[1] * o[4] > 1.0), None)
+    if move is None:
+        print(f"PULL {label}: the target did not move", flush=True)
+        return
+    # arrival: horizontal distance and height stop changing by more than 0.15 m a frame, after the pull began
+    end = next((i for i in range(move + 4, len(out) - 1) if abs(out[i][2] - out[i - 1][2]) < 0.15 and abs(out[i][3] - out[i - 1][3]) < 0.15), len(out) - 1)
+    seg = out[move:end + 1]
+    secs = sum(o[4] for o in seg)
+    print(f"PULL {label}: jerk at web_whip frame +{frames.index(out[move][0])}, arrival +{frames.index(out[end][0])}: {secs:.2f} s, from {out[move][2]:.1f} m out and {out[move][3]:.1f} m up, "
+          f"fastest {max(o[1] for o in seg):.0f} m/s ({max(o[1] * o[4] for o in seg):.1f} m a frame)", flush=True)
+    print("   speed m/s per frame: " + " ".join(f"{o[1]:.0f}" for o in seg), flush=True)
+    print("   (distance, height) every 3rd frame: " + " ".join(f"({o[2]:.0f} {o[3]:.0f})" for o in seg[::3]), flush=True)
+
+
 class Cap:
     """The game's video (and sound) of one trial, as combat_check.py records it."""
 
@@ -282,6 +319,8 @@ def mode_reach(a: argparse.Namespace) -> None:
             dead = native("IS_PED_DEAD_OR_DYING", "b", f"i:{obj}", "b:1") if a.kind == "ped" else "-"
             print(f"REACH {a.kind} {dist:g} m {deg:g} deg {a.press}: {took}; {seq}; target dead {dead}", flush=True)
             ends_report(f"{a.kind} {dist:g} m {deg:g} deg {a.facing}", obj, a.kind)
+            if a.kind == "car":
+                pull_report(f"car {dist:g} m", obj)
             keep(trial)
             g.send(f"delete {obj}")
     g.send("pad off")
@@ -436,6 +475,7 @@ def mode_heli(a: argparse.Namespace) -> None:
         if exists:
             print(f"   heli: dead {native('IS_ENTITY_DEAD', 'b', f'i:{heli}')} body {native('GET_VEHICLE_BODY_HEALTH', 'f', f'i:{heli}')} engine {native('GET_VEHICLE_ENGINE_HEALTH', 'f', f'i:{heli}')} "
                   f"on fire {native('IS_ENTITY_ON_FIRE', 'b', f'i:{heli}')}; pilot dead {native('IS_ENTITY_DEAD', 'b', f'i:{pilot}')}", flush=True)
+        pull_report(f"heli {up:g} m up, {a.ahead:g} m ahead", heli)
         hp = [int(float(r["health"])) for r in rows if r.get("health")]
         print(f"   Trevor's health through the trial: min {min(hp)} max {max(hp)}", flush=True)
         took = "WHIP" if "web_whip" in seq else "no grab"
