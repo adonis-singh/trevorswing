@@ -123,7 +123,7 @@ def run_ambient(n: int, spec: str, a, out: Path) -> list[dict]:
             break
     if ped is None:
         return [{"case": spec, "verdict": "ERROR no ambient ped ahead"}]
-    crowd = [int(r.split(":")[0]) for r in g.send("peds 45").split(";") if r.split(":")[0].isdigit()]
+    crowd = [int(r.split(":")[0]) for r in g.send("peds 70").split(";") if r.split(":")[0].isdigit()]
     return press_and_watch(n, spec, a, out, crowd, f"ambient target-candidate d={dist:.1f}")
 
 
@@ -211,6 +211,9 @@ def press_and_watch(n: int, spec: str, a, out: Path, watch: list[int], note: str
         for cell in w["all"].split(";"):
             p, health, dead, ragdoll = (int(v) for v in cell.split(":"))
             f = fate[p]
+            if health == -1:  # the entity is gone (the population culled the ambient ped): IS_PED_DEAD_OR_DYING answers 1 for a handle that is not there
+                f.setdefault("gone", fr - pf)
+                continue
             if dead and "dead" not in f:
                 f["dead"] = fr - pf
             if ragdoll and "ragdoll" not in f:
