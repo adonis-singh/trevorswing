@@ -211,9 +211,12 @@ struct WhipCarry {
             const bool onEnd = followEnd && person && in.webEnd;
             const float gap = std::hypot(r0 - rt, y0 - yt);
             if (tPull == 0.0f) {  // the duration is fixed at the first frame, from where the thing is then
-                if (person) pullLength = in.pullTime + std::fmin(std::fmax(gap - kPullNear, 0.0f) / kPullSpeed, kPullExtraMax);
-                if (person && followEnd) pullLength = std::fmin(pullLength, kEndPullMax);
-                else pullLength = vehiclePull(gap, in.pullTime), sweep = std::fmin(gap * kSweepPerM, kSweepMax);
+                if (person) {
+                    pullLength = in.pullTime + std::fmin(std::fmax(gap - kPullNear, 0.0f) / kPullSpeed, kPullExtraMax);
+                    if (followEnd) pullLength = std::fmin(pullLength, kEndPullMax);
+                } else {
+                    pullLength = vehiclePull(gap, in.pullTime), sweep = std::fmin(gap * kSweepPerM, kSweepMax);
+                }
                 jerked = !person;
             } else {
                 jerked = false;
