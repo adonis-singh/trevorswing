@@ -759,6 +759,9 @@ bool GtaWorld::pedBone(int ped, uint32_t locator, Vec3* pos) {
             {"igLoc_shoulder_l", 45509}, {"igLoc_LF_uparm", 45509}, {"LF_clavicle", 64729},
             {"igLoc_shoulder_r", 40269}, {"igLoc_RT_uparm", 40269}, {"RT_clavicle", 10706},
             {"igLoc_LF_Hand_Center", 18905}, {"igLoc_RT_Hand_Center", 57005},
+            // Kill_v16's line (StartWebLineEvent to the guest's igLoc_attach_a, 0.28 .. 0.79 s): the locator of the thug's shield, which he holds on his left arm; a GTA ped has no
+            // shield, so the line ends on his left hand.
+            {"igLoc_attach_a", 18905},
             {"igLoc_LF_foot", 14201}, {"igLoc_ankle_l", 14201}, {"LF_foot", 14201}, {"LF_heel", 14201},
             {"igLoc_RT_foot", 52301}, {"igLoc_ankle_r", 52301}, {"igLoc_RT_loleg", 36864}, {"igLoc_LF_loleg", 63931},
             // The web shell's limbs (webblanket.h): the elbows and the hips.
