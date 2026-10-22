@@ -177,8 +177,9 @@ def ends_report(label: str, target: int, kind: str, trial: int = 0) -> None:
         return math.hypot(math.hypot(far[0] - p[0], far[1] - p[1]), dz)
 
     limit = 3.0 if kind == "car" else 0.9
+    beside_limit = 1.5 if kind == "car" else 0.4  # the strict test: a line end this far from the body is on the floor or the air beside it
     per: dict[str, list] = {}
-    pinned = never = 0
+    pinned = never = beside = 0
     first = None
     for rope, rs in lines.items():
         arrived = False
@@ -191,6 +192,7 @@ def ends_report(label: str, target: int, kind: str, trial: int = 0) -> None:
                 row = per.setdefault(st, [0, 0.0, 0])
                 row[0] += 1
                 row[1] = max(row[1], d)
+                beside += d > beside_limit
                 if d > limit:
                     row[2] += 1
                     if first is None:
@@ -203,7 +205,7 @@ def ends_report(label: str, target: int, kind: str, trial: int = 0) -> None:
                 pinned += 1
         never += not arrived
     text = "; ".join(f"{st} {n} line-frames, farthest {w:.2f} m, {b} off" for st, (n, w, b) in per.items())
-    print(f"ENDS {label}: {len(lines)} lines ({never} never reached it); {text}; pinned {pinned}", flush=True)
+    print(f"ENDS {label}: {len(lines)} lines ({never} never reached it); {text}; line-frames more than {beside_limit} m from the body {beside}; pinned {pinned}", flush=True)
     if first:
         rope, f, st, far, p, d = first
         print(f"   first off: line {rope} frame {f} ({st}) far end {far[0]:.2f},{far[1]:.2f},{far[2]:.2f} target {p[0]:.2f},{p[1]:.2f},{p[2]:.2f} ({d:.2f} m)", flush=True)
