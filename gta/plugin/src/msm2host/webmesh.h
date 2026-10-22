@@ -56,7 +56,7 @@ struct WebLineBuilt {
     float dissolve;
     uint32_t tubeTris, knots, knotTris, coneTris;
     uint32_t drawnTris;  // submitted to GTA this frame (facing the eye, within kWebTriBudget)
-    GVec hand{}, poseStart{}, poseEnd{};  // diagnostic (combat_webs.csv): the rope's slot hand as the ropes got it: GTA's hand, MSM2's pose webStart and webEnd locator (zero for a slot past the hands)
+    GVec hand{}, poseStart{}, poseEnd{}, posePelvis{};  // diagnostic (combat_webs.csv): the rope's slot hand as the ropes got it: GTA's hand, MSM2's pose webStart and webEnd locator (zero for a slot past the hands)
 };
 
 // One piece of a built line: its tube, its cone or one knot, triangles [first, first + count) of the build's list, with
