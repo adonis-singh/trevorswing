@@ -60,10 +60,6 @@ struct WhipCarry {
     // OURS: the air throw's person is on the web end by the time the throw clip's loop starts (the intro is 7 frames, the clip's first quarter second brings the web end to the
     // front): its pull takes at most kEndPullMax seconds, whatever the state's yank duration (0.86 s from 25 m).
     static constexpr float kEndPullMax = 0.40f;
-    // OURS: the air throw's person never comes nearer the hero's middle (kBodyMid over his actor) than kBodyClear: the pull runs straight from below him to the web end behind
-    // and over his head, and the clip's web end itself passes 0.3 m from his torso, which a person's body (not a hydrant's) went through (the lead's look at awroof: their legs and
-    // torsos overlapped for 4 frames). Pushed straight out from his middle; the line still ends on the person.
-    static constexpr float kBodyClear = 1.0f, kBodyMid = 0.9f;
     static constexpr float kOmegaMax = 24.0f;  // rad/s: the fastest the circle is run to meet the aim at the release (a spin at 3 loops a second is 18.8)
     static constexpr float kTwoPi = 6.2831853f;
 
@@ -168,15 +164,6 @@ struct WhipCarry {
 
     // The vehicle's pull (ours, the header's Pull): its duration from its distance to the circle, `stateTime` the state's yank duration for the near ones.
     static float vehiclePull(float gap, float stateTime) { return gap > kPullNear ? std::fmin(std::fmax(kYankBase + gap / kYankPerM, 0.45f), kYankMax) : stateTime; }
-    // `p` pushed straight out from the hero's middle to kBodyClear (the air throw's person, followEnd).
-    static Vec3 clearOf(const In& in, const Vec3& p) {
-        const Vec3 c{in.hero.r[3].x, in.hero.r[3].y + kBodyMid, in.hero.r[3].z};
-        const float dx = p.x - c.x, dy = p.y - c.y, dz = p.z - c.z, l = std::sqrt(dx * dx + dy * dy + dz * dz);
-        if (l >= kBodyClear) return p;
-        if (l < 1e-4f) return {c.x, c.y + kBodyClear, c.z};
-        const float k = kBodyClear / l;
-        return {c.x + dx * k, c.y + dy * k, c.z + dz * k};
-    }
     static float smoother(float u) { return u * u * u * (u * (6.0f * u - 15.0f) + 10.0f); }
     // A cubic Hermite from 0 to 1 whose slope at 0 is `slope` and at 1 is 0 (slope 0 is the smoothstep; 2.5: a jerk at the start, a soft arrival).
     static float hermite(float u, float slope) { return u * (slope + u * (3.0f - 2.0f * slope + u * (slope - 2.0f))); }
@@ -249,7 +236,7 @@ struct WhipCarry {
             if (onEnd) {  // the pull's end is the live web end: it goes on there, where the clip puts it, without a step
                 const float e = u * u * (3.0f - 2.0f * u);
                 const Vec3 end{in.webEnd->r[3].x, in.webEnd->r[3].y, in.webEnd->r[3].z};
-                pos = clearOf(in, {start.x + (end.x - start.x) * e, start.y + (end.y - start.y) * e, start.z + (end.z - start.z) * e});
+                pos = {start.x + (end.x - start.x) * e, start.y + (end.y - start.y) * e, start.z + (end.z - start.z) * e};
             }
             if (!person) react(in, u, tPull);
             if (u >= 1.0f && in.phase >= 3) {
@@ -262,7 +249,7 @@ struct WhipCarry {
                 lean = 0.0f;
             }
         } else if (followEnd && person && in.webEnd) {
-            pos = clearOf(in, {in.webEnd->r[3].x, in.webEnd->r[3].y, in.webEnd->r[3].z});
+            pos = {in.webEnd->r[3].x, in.webEnd->r[3].y, in.webEnd->r[3].z};
             azimuth = std::atan2(pos.x - o.x, pos.z - o.z);
             omega = 0.0f;
             prevPhase = in.phase, prevClip = in.clipPhase;

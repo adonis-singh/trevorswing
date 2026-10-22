@@ -389,16 +389,6 @@ int main(int argc, char** argv) {
                     }
                     std::printf("      the hand's line against his torso while the ped is on the web end: %d frames, the closest %.2f m\n", judged, clear);
                     Check(judged >= 40 && clear >= 0.15f, name + ": the line from his hand to the person clears his torso (closest " + std::to_string(clear) + " m over " + std::to_string(judged) + " frames)");
-                    // [ours] The person's body clear of his (whipcarry.h kBodyClear; the lead's look at awroof: their legs and torsos overlapped while the pull ran straight through him):
-                    // the ped's pelvis against his torso from the press to the release.
-                    float bodyClear = 1e9f;
-                    for (size_t i = first; i < last && i < r.ropeLog.size() && i < r.animFrames.size(); ++i) {
-                        const Result::AnimFrame& a = r.animFrames[i];
-                        const Vec3 ped{r.ropeLog[i].ped.x, r.ropeLog[i].ped.y + 0.95f, r.ropeLog[i].ped.z};
-                        bodyClear = std::fmin(bodyClear, std::fmin(between(ped, ped, a.pelvisW, a.chestW), between(ped, ped, a.chestW, a.headW)));
-                    }
-                    std::printf("      the person's pelvis against his torso: the closest %.2f m\n", bodyClear);
-                    Check(bodyClear >= 0.6f, name + ": the person's body stays clear of his (pelvis to torso " + std::to_string(bodyClear) + " m)");
                 }
                 Check(biggestStep < 0.6f, name + ": and moves with it, without a step (largest " + std::to_string(biggestStep) + " m a frame)");
             } else {
