@@ -173,18 +173,23 @@ public:
 // The camera's queries over the host world, as solid geometry (the host's shape tests report no soft geometry). A
 // sweep's hits are the sphere's first contact with the map (0x2c00950 reports points on the obstacles, up to the
 // radius off the line) and World::sweep's hit (its map part is a ray; it has the vehicles).
+// [ours] The camera's queries meet the stair slopes as the mover's do (StairsScope): MSM2's maps have a ramp where GTA has
+// treads, and against the treads the collision shortened the boom by a step's edge at a time going down (a jump of 0.33 m
+// in one frame, 14 to 22 per run: st17 / st18 of docs/log/claude-stairs.md, docs/log/claude-phase1.md (50)).
 class WorldSweeps final : public CameraQueries {
 public:
     World* world = nullptr;
     bool sweep(const msm2::Vec3& from, const msm2::Vec3& to, float radius, cam::SweepSet set,
                std::vector<cam::CollisionHit>& hits) override {
         if (set != cam::SweepSet::All) throw std::runtime_error("camera sweeps: the host World has no platform filter");
+        const StairsScope onSlope(*world);
         hits.clear();
         coll::Hit h;
         if (coll::sweep(*world, from, to, radius, coll::presetMask(11), h)) hits.push_back({h.pos, h.flags});
         return !hits.empty();
     }
     bool ray(const msm2::Vec3& from, const msm2::Vec3& to, msm2::Vec3& hit) override {
+        const StairsScope onSlope(*world);
         coll::Hit h;
         if (!coll::ray(*world, from, to, coll::presetMask(3), h)) return false;
         hit = h.pos;

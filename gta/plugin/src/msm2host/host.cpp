@@ -30,6 +30,12 @@ void setRagdoll(Ped p, bool on) {
     PED::SET_PED_RAGDOLL_ON_COLLISION(p, false);
 }
 
+// GTA's leg IK moves the drawn hips and legs after the host has posed him: on stairs it lifts or drops the whole body by
+// a step in one frame (session ikab-20261022-154925: 3 and 21 pops of 40 .. 67 px in a jog up and a walk down with it,
+// none with it off; SET_PED_CAN_LEG_IK alone changes nothing, ikcan-20261022-155138). While the host has him MSM2's
+// pose is drawn as it is; 2 (LEG_IK_FULL) is given back with him.
+void setGtaLegIk(Ped p, bool on) { PED::SET_PED_LEG_IK_MODE(p, on ? 2 : 0); }
+
 // The rendered camera (GTA's, or the hand-back's ease out of the traversal camera) as an MSM2-space transform: rows
 // X, Y (up), Z (forward), translation.
 Mat4 renderedCamera() {
@@ -224,6 +230,7 @@ void Host::recover(float pauseSeconds) {
         ENTITY::FREEZE_ENTITY_POSITION(p, false);
         PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), true, kHostedControlFlags);
         setRagdoll(p, true);
+        setGtaLegIk(p, true);
     }
     // Whatever the failed frame left in GTA: the gunmen's guns and the time scale (also when no traversal was active: the peds' reactions run on after a hand-back), the peds MSM2
     // drove and the rumble (the camera is exit()'s, and restart() ends an ease).
@@ -328,6 +335,7 @@ void Host::enter(const float* velGta, const JumpSeed* jump, const float* perch, 
     }
     handBackRelease_ = false;  // the traversal's clips replace a held one still waiting to play
     setRagdoll(p, false);
+    setGtaLegIk(p, false);
     // The hosted ped is frozen (kinematic, collision kept): GTA's physics neither pushes him off the commanded position
     // (collision on and dynamic: 0.5-1.3 m on 342 of 606 hosted rows of corners_turns_perch, hp-20261006-032647) nor
     // starts its fall task under the hosted air states, whose landing and stumble then ran on after the hand-back
@@ -397,6 +405,7 @@ void Host::exit(const char* why, bool holdPose) {
     ENTITY::FREEZE_ENTITY_POSITION(p, false);
     PLAYER::SET_PLAYER_CONTROL(PLAYER::PLAYER_ID(), true, kHostedControlFlags);
     setRagdoll(p, true);
+    setGtaLegIk(p, true);
     voice_.exited(p);
     gtaPlayerAudio(p, true);
     audio_->handBack();
