@@ -52,6 +52,8 @@ public:
     void carryTake(int entity);
     void carryMove(int entity, GVec to, float dt, float turn);
     void carryThrow(int entity, GVec velocity);
+    // Its top tips toward the horizontal unit `toward` at `rate` rad/s on top of carryMove's turn (whipcarry.h react): angular velocity about up x toward.
+    void carryLean(int entity, GVec toward, float rate);
     void carryDrop(int entity);
     int carried() const { return carried_; }  // the vehicle on the web now, 0 without
     // The vehicle the camera looks at for the web throw (vehiclepick.h: a car within 60 m and 20 degrees of the view axis, 12 in the air; an aircraft within 170 m and
@@ -82,6 +84,7 @@ private:
     };
     std::vector<Kick> kicks_;
     int carried_ = 0;
+    float carryTurn_ = 0.0f;  // the turn carryMove last gave the carried vehicle (carryLean adds to it)
     static void apply(const Kick& k);
     // Struck vehicles that were already weakened (strike): each explodes where it comes down.
     struct Fuse {

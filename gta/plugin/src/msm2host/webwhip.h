@@ -94,6 +94,8 @@ struct WebWhipHooks {
     virtual bool whipButtonDown() = 0;
     // The shown camera (rows X, Y, Z = forward, translation): the web throw aims at what its centre looks at (throwaim.h).
     virtual Mat4 camera() = 0;
+    // [ours] The jerk of a vehicle's yank and its catch on the circle (whipcarry.h): the camera's shake, MSM2's camerashake_meleeimpact config of that level (1 light .. 4 extreme).
+    virtual void shake(int /*level*/) {}
 };
 
 // The harness's readout of the web throw (ctl web_throw): the last throw's aim point, the place it left from and its launch, and the last frame's aim.
