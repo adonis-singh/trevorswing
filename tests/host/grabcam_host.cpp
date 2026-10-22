@@ -2,6 +2,7 @@
 // its three numbers; it is pulled in by the world and widens its lens; the blend out hands over the last view. No install or game needed.
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <vector>
 
@@ -103,8 +104,9 @@ int main() {
         for (int i = 0; i < 600; ++i) sp.step(10.0f, kBackOmega, 1.0f / 60.0f), top = std::fmax(top, sp.x);
         Check(top <= 10.0f + 1e-3f && std::fabs(sp.x - 10.0f) < 0.05f, "the back spring reaches its target in 10 s with no overshoot (" + std::to_string(top) + ")");
     }
-    {  // 6. The camera over a pull: the helicopter falls from 100 m away to its orbit in 0.8 s; the camera's place, aim and lens move smoothly (no frame's step above 0.9 m / 2 degrees),
-       //    and Trevor and the helicopter are in the picture all the way from the spring's settling.
+    for (const bool walled : {false, true}) {  // 6. The camera over a pull: the helicopter falls from 100 m away to its orbit in 0.8 s and goes round him; the camera's place, aim and lens move smoothly
+        //    (no frame's step above 0.9 m / 2 degrees) and Trevor and the helicopter are in the picture all the way; with a wall holding the camera at 40 % of its way back too.
+        const Camera::Clear wall = [](const Vec3&, const Vec3&) { return 0.4f; };
         Subject s = Heli(60, 80);
         Camera cam;
         cam.begin(s, 0.0f);
@@ -117,7 +119,7 @@ int main() {
             const float r = 100.0f * (1 - e) + s.circle * e, y = 60.0f * (1 - e) + s.orbitY * e;
             const float a = u >= 1.0f ? 6.0f * (t - 2.2f) : 0.0f;  // round him at one turn a second once it has arrived
             s.thing = {r * std::sin(a), y, r * std::cos(a)};
-            const Pose& p = cam.frame(s, 1.0f / 60.0f, nullptr);
+            const Pose& p = cam.frame(s, 1.0f / 60.0f, walled ? wall : Camera::Clear());
             maxStep = std::fmax(maxStep, Dist3(p.position, last.position));
             const Vec3 f0{std::sin(last.yaw) * std::cos(last.pitch), std::sin(last.pitch), std::cos(last.yaw) * std::cos(last.pitch)};
             const Vec3 f1{std::sin(p.yaw) * std::cos(p.pitch), std::sin(p.pitch), std::cos(p.yaw) * std::cos(p.pitch)};
@@ -125,9 +127,14 @@ int main() {
             last = p;
             ++frames;
             missed += !(In(Project(p, {0, 0.9f, 0})) && In(Project(p, s.thing)));
+            if (std::getenv("GRABCAM_TRACE") && walled && i % 15 == 0) {
+                const View h = Project(p, {0, 0.9f, 0}), v = Project(p, s.thing);
+                std::printf("      %3d back %5.1f lift? y %5.1f pitch %6.1f lens %5.1f  hero (%+.2f %+.2f) thing (%+.2f %+.2f) depth %.1f\n", i, p.back, p.position.y, p.pitch * 57.3f, p.fov * 57.3f, h.x, h.y, v.x, v.y, v.z);
+            }
         }
-        Check(maxStep < 0.9f && maxTurn < 2.0f, "over a pull and a spin the camera's largest step is " + std::to_string(maxStep) + " m and " + std::to_string(maxTurn) + " degrees a frame");
-        Check(missed <= 3, "Trevor and the helicopter are both in the picture on all but " + std::to_string(missed) + " of " + std::to_string(frames) + " frames");
+        const std::string w = walled ? "with a wall at 40 %: " : "";
+        Check(maxStep < (walled ? 0.5f : 0.1f) && maxTurn < 2.0f, w + "over a pull and a spin the camera's largest step is " + std::to_string(maxStep) + " m and " + std::to_string(maxTurn) + " degrees a frame");
+        Check(missed <= (walled ? 60 : 3), w + "Trevor and the helicopter are both in the picture (the helicopter's passes under the camera held inside its orbit aside) on all but " + std::to_string(missed) + " of " + std::to_string(frames) + " frames");
     }
     {  // 7. A wall behind him: the world leaves 40 % of the way to the wanted place; the camera comes in at once (not faster than 25 m/s), stays inside it, and the lens widens to hold both.
         const Subject s = Heli(60, 80);
@@ -143,9 +150,11 @@ int main() {
         }
         Check(most <= 25.0f / 60.0f + 0.05f, "held short by a wall the camera moves at most " + std::to_string(most * 60.0f) + " m/s (25)");
         Check(last.back < 0.5f * backFor(s, bearing(s.hero, s.thing, 0.0f), kMaxBack), "and ends well inside the wanted place (" + std::to_string(last.back) + " m)");
-        // What swings round him still passes clear of the camera: held 8 m back inside the orbit (radius 11.7) the camera is raised so the helicopter goes under it.
+        // What swings round him still passes clear of the camera: held 8 m back inside the orbit (radius 11.7) the camera is raised, once the helicopter is near, so it goes under it.
         float nearest = 1e9f;
         const Subject on = Heli(3.0f, 11.7f);
+        for (int i = 0; i < 240; ++i) cam.frame(on, 1.0f / 60.0f, wall);
+        last = cam.pose();
         for (int k = 0; k < 360; k += 5) {
             const float a = float(k) * kPi / 180.0f;
             nearest = std::fmin(nearest, Dist3(last.position, {on.circle * std::sin(a), on.orbitY, on.circle * std::cos(a)}));
