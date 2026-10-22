@@ -81,7 +81,7 @@ FILE* g_pedBones = nullptr;  // <name>_pedbones.csv: the bone tags of kPedBones 
 int g_boneCount = 0;
 // SKEL_Pelvis, SKEL_Spine3 (the chest), SKEL_Head, and the right and left upper arm, forearm and hand: GTA's bone tags. The hero's same bones follow the ped's in each row (h_*).
 // then (appended, the first nine keep their columns) SKEL_Neck_1, the clavicles, SKEL_Spine0, the thighs, calves, feet and toes of the right and left leg.
-constexpr int kPedBones[] = {11816, 24818, 31086, 40269, 28252, 57005, 45509, 61163, 18905, 39317, 10706, 64729, 23553, 51826, 36864, 52301, 61007, 58271, 63931, 14201, 2108};
+constexpr int kPedBones[] = {11816, 24818, 31086, 40269, 28252, 57005, 45509, 61163, 18905, 39317, 10706, 64729, 23553, 51826, 36864, 52301, 20781, 58271, 63931, 14201, 2108};
 constexpr const char* kPedBoneNames[] = {"pelvis", "chest", "head", "r_upper", "r_fore", "r_hand", "l_upper", "l_fore", "l_hand",
                                          "neck", "r_clav", "l_clav", "spine0", "r_thigh", "r_calf", "r_foot", "r_toe", "l_thigh", "l_calf", "l_foot", "l_toe"};
 constexpr float kWorldRadius = 80.0f, kWorldRadiusVehicles = 250.0f;  // vehicles farther out too: a helicopter pulled from 170 m (grabcam_report.py)

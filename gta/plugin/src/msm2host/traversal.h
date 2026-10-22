@@ -18,6 +18,7 @@
 #include "msm2/math.h"
 #include "msm2/melee_manager.h"
 #include "msm2/wallrun_entry.h"
+#include "bodyclear.h"
 #include "tsvol.h"
 
 namespace msm2host {
@@ -265,6 +266,10 @@ struct MeleeGuests {
     virtual void carryBegin(int /*ped*/, uint32_t /*cls*/) {}
     virtual void carryClass(int /*ped*/, uint32_t /*cls*/) {}
     virtual void carryPlace(int /*ped*/, const Mat4& /*hold*/, float /*phase*/) {}
+    // OURS (bodyclear.h): the hero's body this frame (world) for a carried person to be kept clear of (the air throw); sent before carryPlace. A person never sent one is held where
+    // the web puts him (the ground throw). carriedBody: the person's body as it is shown (world, with the push), false without a carried person.
+    virtual void carryBody(int /*ped*/, const Body& /*hero*/) {}
+    virtual bool carriedBody(int /*ped*/, Body* /*out*/) const { return false; }
     virtual Vec3 carryThrow(int /*ped*/, const Vec3& /*dir*/, float /*aimDist*/, float /*aimRise*/) { return {}; }
     virtual void carryAbort(int /*ped*/) {}
     // The BotStateKnockUpCommunicator of the ped's bot (msm2/bot_knockup_comm.h), the hero's side: knockUpHero is one of its three setters (Arrival:

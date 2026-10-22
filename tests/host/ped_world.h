@@ -308,6 +308,7 @@ struct Result {
         std::string fireStatus;  // fireAnimStatus(): the plugin's fire_anim= field
         Vec3 handR{}, handL{}, chest{};
         Vec3 pelvisW{}, chestW{}, headW{}, webStartR{};  // the pelvis, chest and head joints and igLoc_RT_webStart in the world (pose times the hero's actor matrix): the body the line must clear
+        Body heroBody{}, pedBody{};  // bodyclear.h: the hero's capsules from the pose (world), and the carried person's as the host shows him (pedBody.valid: one is carried)
         Vec3 webEndR{};  // igLoc_RT_webEnd in the world (the pose's locator times the hero's actor matrix): where the air throw holds the person
         Vec3 wristR{}, wristL{};  // the hand joints (RT_wrist / LF_wrist) in the chest joint's frame
         Vec3 wristRBody{}, wristLBody{};  // the same joints in model space relative to the pelvis joint (what a viewer sees: the torso's motion included)
@@ -442,6 +443,10 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
                     const auto world = [&](const Mat4& m) { const Mat4 w = msm2::Mul(m, out.actor); return Vec3{w.r[3].x, w.r[3].y, w.r[3].z}; };
                     af.pelvisW = world(pose->Joint(msm2::assets::NameHash("pelvis"))), af.chestW = world(pose->Joint(msm2::assets::NameHash("chest"))), af.headW = world(pose->Joint(msm2::assets::NameHash("head")));
                     af.webStartR = world(pose->Locator(anim.nativeRig(), msm2::assets::NameHash("igLoc_RT_webStart")));
+                    af.heroBody = bodyclear::make([&](const char* name, Vec3* at) {
+                        *at = world(pose->Joint(msm2::assets::NameHash(name)));
+                        return true;
+                    });
                 }
                 const Mat4 c = pose->Joint(msm2::assets::NameHash("chest"));
                 const auto inChest = [&](const char* name) {
@@ -458,6 +463,8 @@ inline Result Run(const char* const* argv, PedWorld& world, const Script& sc) {
                 };
                 af.wristRBody = inBody("RT_wrist"), af.wristLBody = inBody("LF_wrist");
             }
+            for (const auto& [id, p] : world.ped)
+                if (enemies.carriedBody(id, &af.pedBody)) break;
             r.animFrames.push_back(std::move(af));
         }
         if (last != out.state) {

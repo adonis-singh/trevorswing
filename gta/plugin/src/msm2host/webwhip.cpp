@@ -483,7 +483,23 @@ struct HostWebWhip::Impl {
             f->world->carryMove(ped, carry.pos, f->dt, carry.turn);
             f->world->carryLean(ped, carry.toward, carry.lean);
         }
-        else if (f->guests) f->guests->carryPlace(ped, carry.holdMatrix(f->hero), g().LayerDuration(0) > 0.0f ? g().LayerTime(0) / g().LayerDuration(0) : 0.0f);
+        else if (f->guests) {
+            if (carry.followEnd) {  // OURS (bodyclear.h): the person on the air throw's web end is kept out of the hero's body
+                const Body hero = bodyclear::make([&](const char* name, Vec3* at) {
+                    try {
+                        const auto j = f->anim->posedJoint(msm2::assets::NameHash(name));
+                        if (!j) return false;
+                        const Mat4 m = msm2::Mul(*j, f->hero);
+                        *at = {m.r[3].x, m.r[3].y, m.r[3].z};
+                        return true;
+                    } catch (const std::exception&) {
+                        return false;
+                    }
+                });
+                f->guests->carryBody(ped, hero);
+            }
+            f->guests->carryPlace(ped, carry.holdMatrix(f->hero), g().LayerDuration(0) > 0.0f ? g().LayerTime(0) / g().LayerDuration(0) : 0.0f);
+        }
     }
     // The state ended (exit or a hand-back) with the target still on the web: a vehicle falls where it is, a ped goes back to GTA (the react node's OnAbort).
     void carryEnd() {
