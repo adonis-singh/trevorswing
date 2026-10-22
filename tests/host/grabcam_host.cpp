@@ -52,9 +52,9 @@ int main() {
         Check(!wanted(false, 10.0f) && !wanted(false, 24.0f), "a car 10 m and 24 m away keeps the follow camera");
         Check(wanted(false, 25.0f) && wanted(false, 50.0f), "a car 25 m and 50 m away is framed");
     }
-    {  // 2. The framing of the pull's start: Trevor and the helicopter 60 / 80 and 100 / 120 m away are both in the picture, the camera behind him on the line from the helicopter,
-       //    at least the orbit and the clearance back, and no further than the maximum.
-        for (const auto& c : {std::pair<float, float>{60, 80}, {100, 120}, {30, 30}, {60, 60}}) {
+    {  // 2. The framing while the line strains (the thing far): Trevor and the helicopter 60 / 80 and 100 / 120 m away are both in the picture, the camera behind him on the line from the
+       //    helicopter, between the least and the maximum back distance, and Trevor is large (the orbit's room is made as it comes in).
+        for (const auto& c : {std::pair<float, float>{60, 80}, {100, 120}, {60, 60}}) {
             const Subject s = Heli(c.first, c.second);
             const float yaw = bearing(s.hero, s.thing, 0.0f);
             const float back = backFor(s, yaw, kMaxBack);
@@ -64,11 +64,13 @@ int main() {
             Check(back >= s.circle + 0.5f * s.half + kOrbitClear - 0.01f && back <= kMaxBack, name + "the camera is " + std::to_string(back) + " m back: not nearer than the orbit allows");
             Check(p.fov <= kPreferredFov + 0.01f, name + "the lens holds at " + std::to_string(p.fov * 57.3f) + " degrees");
             Check(p.position.z < s.hero.z, name + "the camera is behind him (on the side away from the helicopter)");
+            const float size = std::fabs(Project(p, {0, 1.8f, 0}).y - Project(p, {0, -0.1f, 0}).y) * 0.5f;
+            Check(size >= 0.065f, name + "Trevor is " + std::to_string(100.0f * size) + " % of the picture's height");
         }
     }
-    {  // 3. The orbit: the helicopter's centre on its circle (four bearings) is in the picture from the camera of the start, and never within circle + 0.5 half + clearance - circle of it.
-        const Subject s = Heli(60, 80);
-        const float yaw = bearing(s.hero, s.thing, 0.0f);
+    {  // 3. The orbit: with the thing on its circle the camera is back far enough, the helicopter's centre is in the picture on every bearing of it, and never nearer than the clearance.
+        Subject s = Heli(3.0f, 11.7f);
+        const float yaw = 0.0f;
         const float back = backFor(s, yaw, kMaxBack);
         const Pose p = aim(eyeAt(s, yaw, back, heightFor(back)), yaw, points(s));
         int seen = 0;
@@ -79,6 +81,7 @@ int main() {
             seen += In(Project(p, q));
             nearest = std::fmin(nearest, Dist3(p.position, q));
         }
+        Check(back >= s.circle + 0.5f * s.half + kOrbitClear - 0.01f, "on its orbit the camera is " + std::to_string(back) + " m back: not nearer than the orbit allows");
         Check(seen >= 70, "the helicopter's centre is in the picture on " + std::to_string(seen) + " of 72 bearings of its orbit");
         Check(nearest >= 0.5f * s.half + kOrbitClear - 0.5f, "its centre never comes nearer the camera than " + std::to_string(nearest) + " m");
     }

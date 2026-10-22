@@ -76,7 +76,13 @@ def host_idle(timeout: float = 40.0) -> bool:
 
 
 def open_spot() -> tuple[float, float, float, float]:
-    """The first of SPOTS with nothing at chest height 90 m ahead (the camera behind him sees it all)."""
+    """The first of SPOTS with nothing at chest height 90 m ahead (the camera behind him sees it all). GRABCHECK_SPOT=x,y,z,heading takes that place with no such test (a street, to see the camera held in by a wall)."""
+    if os.environ.get("GRABCHECK_SPOT"):
+        x, y, z, h = (float(v) for v in os.environ["GRABCHECK_SPOT"].split(","))
+        g.send(f"tp {x} {y} {z + 1} {h}", 90)
+        time.sleep(3.0)
+        px, py, pz = (float(v) for v in g.parse(g.send("state"))["pos"].split(","))
+        return px, py, pz - 1.0, h
     for x, y, z, h in SPOTS:
         g.send(f"tp {x} {y} {z + 1} {h}", 90)
         time.sleep(3.0)
@@ -456,11 +462,15 @@ def mode_heli(a: argparse.Namespace) -> None:
         hz = z + up
         heli = int(g.parse(g.send(f"spawn_vehicle {a.model} {hx:.2f} {hy:.2f} {hz:.2f} {(h + 180) % 360:.1f}", 90))["vehicle"])
         time.sleep(1.0)
-        pilot = int(g.parse(g.send(f"spawn_ped_in_vehicle s_m_y_pilot_01 {heli} -1", 60))["ped"])
-        native("SET_HELI_BLADES_FULL_SPEED", "v", f"i:{heli}")
-        native("SET_VEHICLE_ENGINE_ON", "v", f"i:{heli}", "b:1", "b:1", "b:0")
-        # hover at the spot (mission 4 = go to; speed 5, radius 5)
-        native("TASK_HELI_MISSION", "v", f"i:{pilot}", f"i:{heli}", "i:0", "i:0", f"f:{hx:.2f}", f"f:{hy:.2f}", f"f:{hz:.2f}", "i:4", "f:5.0", "f:5.0", f"f:{(h + 180) % 360:.1f}", "i:-1", "i:-1", "f:0", "i:0")
+        if a.frozen:  # a plane cannot hover: it is held in the air where it was put (the web throw unfreezes it: carryTake)
+            pilot = 0
+            native("FREEZE_ENTITY_POSITION", "v", f"i:{heli}", "b:1")
+        else:
+            pilot = int(g.parse(g.send(f"spawn_ped_in_vehicle s_m_y_pilot_01 {heli} -1", 60))["ped"])
+            native("SET_HELI_BLADES_FULL_SPEED", "v", f"i:{heli}")
+            native("SET_VEHICLE_ENGINE_ON", "v", f"i:{heli}", "b:1", "b:1", "b:0")
+            # hover at the spot (mission 4 = go to; speed 5, radius 5)
+            native("TASK_HELI_MISSION", "v", f"i:{pilot}", f"i:{heli}", "i:0", "i:0", f"f:{hx:.2f}", f"f:{hy:.2f}", f"f:{hz:.2f}", "i:4", "f:5.0", "f:5.0", f"f:{(h + 180) % 360:.1f}", "i:-1", "i:-1", "f:0", "i:0")
         time.sleep(3.0)
         e = g.parse(g.send(f"entity {heli}"))
         print(f"heli {heli} at {e['pos']} (wanted {hx:.1f},{hy:.1f},{hz:.1f})", flush=True)
@@ -482,7 +492,7 @@ def mode_heli(a: argparse.Namespace) -> None:
         e2 = g.parse(g.send(f"entity {heli}")) if exists else {"pos": "gone"}
         if exists:
             print(f"   heli: dead {native('IS_ENTITY_DEAD', 'b', f'i:{heli}')} body {native('GET_VEHICLE_BODY_HEALTH', 'f', f'i:{heli}')} engine {native('GET_VEHICLE_ENGINE_HEALTH', 'f', f'i:{heli}')} "
-                  f"on fire {native('IS_ENTITY_ON_FIRE', 'b', f'i:{heli}')}; pilot dead {native('IS_ENTITY_DEAD', 'b', f'i:{pilot}')}", flush=True)
+                  f"on fire {native('IS_ENTITY_ON_FIRE', 'b', f'i:{heli}')}; pilot dead {native('IS_ENTITY_DEAD', 'b', f'i:{pilot}') if pilot else '-'}", flush=True)
         pull_report(f"heli {up:g} m up, {a.ahead:g} m ahead", heli)
         hp = [int(float(r["health"])) for r in rows if r.get("health")]
         print(f"   Trevor's health through the trial: min {min(hp)} max {max(hp)}", flush=True)
@@ -491,7 +501,8 @@ def mode_heli(a: argparse.Namespace) -> None:
         keep(trial)
         time.sleep(3.0)
         for ent in (pilot, heli):
-            g.send(f"delete {ent}")
+            if ent:
+                g.send(f"delete {ent}")
         time.sleep(1.0)
         host_idle(30)
     g.send("pad off")
@@ -538,6 +549,7 @@ def main() -> None:
     r3.add_argument("--tail", type=float, default=5.0)
     r3.add_argument("--pre-look", default="", help="RX/RY/SECONDS: the right stick held before the press")
     r3.add_argument("--look", default="", help="RX/RY/FROM/TO steps of the right stick, seconds from the press")
+    r3.add_argument("--frozen", action="store_true", help="no pilot: the vehicle is frozen where it is put (a plane: --model luxor)")
     r3.add_argument("--no-god", action="store_true", help="Trevor can be hurt: shows whether the rotor or the thrown helicopter touches him")
     r3.add_argument("--video", action="store_true")
     r3.add_argument("--sound", action="store_true")
