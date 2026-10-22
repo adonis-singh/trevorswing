@@ -102,6 +102,7 @@ void CrossGame::frame() {
 }
 
 namespace {
+constexpr float kMaxVelocity = 100.0f;  // m/s: carryMove moves by velocity up to this, by placing the entity beyond it
 // A weakened vehicle (GTA's full engine and tank health are 1000; an engine below 400 smokes): struck or thrown, it
 // explodes at its landing (fuseTick).
 constexpr float kWeakEngine = 400.0f, kWeakTank = 700.0f;
@@ -153,7 +154,16 @@ void CrossGame::carryTake(int entity) {
 void CrossGame::carryMove(int entity, GVec to, float dt, float turn) {
     if (!ENTITY::DOES_ENTITY_EXIST(entity) || !(dt > 0.0f)) return;
     const Vector3 p = ENTITY::GET_ENTITY_COORDS(entity, true);
-    ENTITY::SET_ENTITY_VELOCITY(entity, (to.x - p.x) / dt, (to.y - p.y) / dt, (to.z - p.z) / dt);
+    float vx = (to.x - p.x) / dt, vy = (to.y - p.y) / dt, vz = (to.z - p.z) / dt;
+    // [ours] GTA's physics will not move an entity faster than about 150 m/s whatever velocity it is given (live: a helicopter pulled in at the same 150 m/s for 26 frames, the
+    // yank's 200 .. 260 m/s lost: docs/log/claude-airgrab.md). Past kMaxVelocity the entity is put on its place instead, with the capped velocity along the way so it is not dragged on.
+    const float speed = std::sqrt(vx * vx + vy * vy + vz * vz);
+    if (speed > kMaxVelocity) {
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(entity, to.x, to.y, to.z, false, false, false);
+        const float k = kMaxVelocity / speed;
+        vx *= k, vy *= k, vz *= k;
+    }
+    ENTITY::SET_ENTITY_VELOCITY(entity, vx, vy, vz);
     ENTITY::SET_ENTITY_ANGULAR_VELOCITY(entity, 0.0f, 0.0f, turn);
     carryTurn_ = turn;
 }
