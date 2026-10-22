@@ -2801,22 +2801,21 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 {
                     const msm2::pose::Pose pose = b.graph.pose(*in, in->Time());
                     b.world = CarriedWorld(b.hold, Pos(pose.Joint(kPelvisJoint)));
-                    // OURS (bodyclear.h): the air throw's person is moved out of the hero's body. The push is found on the bot's body at the web's hold, so it is the one the frame shows.
-                    const auto bodyAt = [&](const Mat4& world) {
-                        return bodyclear::make([&](const char* name, Vec3* at) {
+                    // OURS (bodyclear.h): the air throw's person (the hero's body sent) is moved out of the hero's body; the push is found on the bot's body at the web's hold, so it
+                    // is the one the frame shows. The ground throw is sent none and is placed as the web holds it.
+                    b.shown = {};
+                    if (b.heroBody.valid) {
+                        const Body person = bodyclear::make([&](const char* name, Vec3* at) {
                             const uint32_t h = msm2::wam::Crc32Name(name);
                             if (std::find(pose.hashes.begin(), pose.hashes.end(), h) == pose.hashes.end()) return false;
-                            *at = Pos(msm2::Mul(pose.Joint(h), world));
+                            *at = Pos(msm2::Mul(pose.Joint(h), b.world));
                             return true;
                         });
-                    };
-                    const Body person = bodyAt(b.world);
-                    if (b.heroBody.valid && person.valid) {
-                        b.push = bodyclear::resolve(person, b.heroBody, b.push);
-                        SetPos(b.world, Pos(b.world) + b.push);
-                        b.shown = bodyclear::shifted(person, b.push);
-                    } else {
-                        b.shown = person;
+                        if (person.valid) {
+                            b.push = bodyclear::resolve(person, b.heroBody, b.push);
+                            SetPos(b.world, Pos(b.world) + b.push);
+                            b.shown = bodyclear::shifted(person, b.push);
+                        }
                     }
                     b.heroBody.valid = false;
                 }

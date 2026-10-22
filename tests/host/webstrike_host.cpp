@@ -338,6 +338,10 @@ int main(int argc, char** argv) {
             Check(!r.threw && last > first, name + ": the web throw runs");
             if (!air) {
                 Check(yank > 0 && spin > 0 && spinThrow > 0 && airYank == 0 && airThrow == 0, name + ": the ground's yank, spin and throw classes, none of the air's");
+                // [ours] The body clearance (bodyclear.h) is the air throw's only: the ground throw (accepted by the user) places the person as the web holds him.
+                int pushed = 0;
+                for (size_t i = first; i < last && i < r.animFrames.size(); ++i) pushed += r.animFrames[i].pedBody.valid;
+                Check(pushed == 0, name + ": no body clearance on the ground throw (" + std::to_string(pushed) + " frames)");
             } else if (bakedAir) {
                 Check(airYank > 0 && airThrow > 0 && yank == 0 && spin == 0 && spinThrow == 0, name + ": the air's pull and throw classes, none of the ground's, no spin phase");
                 Check(r.frames("web_whip") > 40 && r.frames("web_whip") < 200, name + ": the move is the pull and the throw clip: " + std::to_string(r.frames("web_whip")) + " frames");
