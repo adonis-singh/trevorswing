@@ -149,9 +149,10 @@ def run_case(n: int, spec: str, a, out: Path) -> list[dict]:
     elif situation != "stand":
         raise SystemExit(f"unknown situation {situation}")
     others = []
-    for i in range(extra):  # bystanders beside the target, wandering
+    for i in range(extra):  # bystanders beside the target
         o = int(g.parse(g.send(f"spawn_ped {model} {px - fy * (1.2 + 0.8 * i):.2f} {py + fx * (1.2 + 0.8 * i):.2f} {z:.2f} {float(st['heading']) % 360:.1f} {ptype}", 60))["ped"])
-        g.send(f"native TASK_WANDER_STANDARD v i:{o} f:10.0 i:0")
+        if a.wander_extras:
+            g.send(f"native TASK_WANDER_STANDARD v i:{o} f:10.0 i:0")
         others.append(o)
     time.sleep(a.settle)
     lines = press_and_watch(n, spec, a, out, [ped] + others, "")
@@ -175,6 +176,11 @@ def press_and_watch(n: int, spec: str, a, out: Path, watch: list[int], note: str
     g.send("pad off")
     press = g.parse(g.send("pedwatch " + " ".join(map(str, watch))))
     pf = int(press["frame"])
+    for _ in range(a.taps - 1):  # the next tap, at whoever is next (the user taps again while the hero is still in the last move)
+        time.sleep(a.tap_gap)
+        g.send("pad buttons=Y")
+        time.sleep(0.1)
+        g.send("pad off")
     fate: dict[int, dict] = {p: {} for p in watch}
     while time.time() - t0 < a.seconds:
         w = g.parse(g.send("pedwatch " + " ".join(map(str, watch))))
@@ -263,6 +269,9 @@ def main() -> None:
     ap.add_argument("--heading", type=float, default=150.0)
     ap.add_argument("--seconds", type=float, default=7.0)
     ap.add_argument("--settle", type=float, default=1.0, help="seconds between the spawn's task and the press")
+    ap.add_argument("--taps", type=int, default=1, help="Y taps, --tap-gap seconds apart (the first starts the clock)")
+    ap.add_argument("--tap-gap", type=float, default=1.0)
+    ap.add_argument("--wander-extras", action="store_true", help="the bystanders wander instead of standing")
     ap.add_argument("--video", action="store_true", help="record each case (pedreact_N.mkv)")
     ap.add_argument("--tries", type=int, default=4, help="ambient: spots tried per case before giving up")
     ap.add_argument("--spots", default="195.0/-933.0/30.7,160.0/-985.0/30.1,230.0/-930.0/29.0,175.0/-880.0/31.0", help="ambient: where Trevor goes (X/Y/Z, comma separated)")
