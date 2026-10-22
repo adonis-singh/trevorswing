@@ -28,7 +28,7 @@ import gtactl as g
 HARNESS = Path(__file__).resolve().parent
 
 PHASES = ["Waiting", "Synced", "KnockUp", "HitReact", "Done", "Ragdoll", "Managed", "Carried", "Tense"]
-STATUS = ("enemy_starts", "enemy_joins", "enemy_misses", "enemy_unreacted", "enemy_ragdolls", "enemy_replays")
+STATUS = ("enemy_starts", "enemy_joins", "enemy_misses", "enemy_unreacted", "enemy_ragdolls", "enemy_replays", "enemy_responses")
 
 
 def counters() -> dict[str, int]:

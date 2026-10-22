@@ -1734,6 +1734,7 @@ void HostEnemies::moveStart(int ped, const msm2::melee::DamagePacket& packet, co
     if (r.response) {
         EndTense(*b);
         b->fight = true;
+        ++responses_;
         b->phase = Bot::Phase::Done;
     } else if (r.attack) {
         EndTense(*b);
@@ -2337,9 +2338,9 @@ void HostEnemies::pause(int ped, float duration) {
 }
 
 std::string HostEnemies::status() const {
-    char head[200];
-    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_replays=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",
-                  starts_, joins_, misses_, unreacted_, ragdolls_, clipReplays_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
+    char head[260];
+    std::snprintf(head, sizeof head, "enemy_starts=%d enemy_joins=%d enemy_misses=%d enemy_unreacted=%d enemy_ragdolls=%d enemy_replays=%d enemy_responses=%d enemy_hero=%d/%.3f/%.3f/%.3f/0x%08X/%zu",
+                  starts_, joins_, misses_, unreacted_, ragdolls_, clipReplays_, responses_, int(hero_.attack), hero_.time, hero_.impact, hero_.release, hero_.guestClass,
                   hero_.guests.size());
     std::string s = " enemy_deathanims=" + std::to_string(deathAnims_) + " enemy_generic=" + std::to_string(genericGround_) + "/" + std::to_string(genericAir_) + " enemy_wallflops=" + std::to_string(wallFlops_) + " enemy_picks=";
     for (const auto& [cls, n] : picks_) {
@@ -2446,6 +2447,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 // An attack response (BotReactComboNodeDef: the bot counters with a combo of its own): the exchange ends
                 // and GTA's AI takes the ped back attacking the hero (the bots' combat AI is not hosted).
                 b.fight = true;
+                ++responses_;
                 b.phase = Bot::Phase::Done;
             } else if (syncedClass) {
                 b.guestClass = syncedClass;
@@ -2652,6 +2654,7 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 if (after.synced) throw std::logic_error("enemy: a synced reaction after a synced one is not hosted");
                 if (after.response) {
                     b.fight = true;
+                    ++responses_;
                     b.phase = Bot::Phase::Done;
                 } else if (after.attack) {
                     startReaction(b, *after.attack, hero, atRelease);
