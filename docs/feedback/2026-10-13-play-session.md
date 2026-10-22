@@ -203,3 +203,9 @@ throw arm looks fine in the clips i can see
   the air: hydrants, boxes) and use it for a grab made in the air.
 - P13 the helicopter's pull: a straight line at constant speed "feels bad"; to redesign (ours).
 - The throw's arm: fine (closed).
+
+## Verbatim (the user, 2026-10-22, on clip 11 v2, then v3)
+there is still snapping in stairs dude, in the video u sent. look deeper. in 11.
+- Round four (docs/log/claude-phase1.md (50)): GTA's leg IK popped the drawn body a step per tread; off while the host has him. Clip 11 v3.
+yeah walk is fine now
+- P2 stairs: the walk accepted. Open, offered and not asked for: the camera's pull-in off a landing going down (MSM2's own collision).
