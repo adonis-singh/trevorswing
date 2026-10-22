@@ -474,3 +474,16 @@ ctest: stairs_host, stairs_probe_host, stairs_climb_host, ground_host, groundexi
 - Mutants of the other round-three changes, existing checks [run]: no lift held across a frame without a walkable surface (`sinceStairs_` branch off): FAILS (stairs_host: 0.0092 m step; the hover case); kDescendRaise 0.12 -> 0: FAILS (the descending raise's mean 0.011 .. 0.043 m against 0.06); kClimbRaise 0.28 -> 0: FAILS (the climbing raise, 0.059 .. 0.075 against 0.1);
   kRaiseRate 0.25 -> 25: FAILS stairs_host and stairs_climb_host (entry steps 0.036 .. 0.059 m, 2 standing frames).
 - Not tested offline: the camera (not changed); the wiring of `stairSlopeVar` is the mutant above; `stairs_raise` live numbers are the feet table.
+
+## Lead review of round three (claude, 2026-10-22)
+
+- Stacked on main 43e15e601 (15 commits, no conflict); the tree and the plugin build; [run] stairs_host, stairs_probe_host, stairs_climb_host, ground_host,
+  groundexit_host, handback_host, combat_camera_host, dodge_host, jump_to_air_host, melee_land_host, webstrike_host, webthrow_host pass.
+- The headline looked at by the lead: out/both6.png, six consecutive 60 fps frames each of the long staircase at a walk: before, the legs are in a different pose in
+  every frame (feet together, left lifted, right lifted); after, consecutive frames differ by a little of one stride. That is what the user called "very obvious in
+  continuous video" and invisible in stills. The cause (the run graph's slope variable taking GTA's 34 degree stairs, the run layer's cycle falling to 0.034 s) is
+  ours to hold: MSM2's maps have no run-able slope that steep.
+- The worker's mutants (the hold's gate, kStairSlope, kMaxLift, kDescendFollowMin, the raises) stand; no further lead mutant. Not live-checked by the lead: the
+  worker's st17 / st18 runs on f5843c497 and the side by sides are the evidence; the last change (the descent follow) is offline-only.
+- Open, as the worker wrote: the camera's pull-in at a landing's edge going down (a 0.35 m step, once 1.0 m) is the ported camera's collision; the feet are in
+  the treads in 14 .. 27 % of frames against GTA's 0 .. 7 %.
