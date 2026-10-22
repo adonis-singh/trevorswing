@@ -352,6 +352,7 @@ TOL = dict(
     audio_match=0.6,        # bar 6: share of the take's posts near the pair that the host posted too
     audio_dt=0.15,          # bar 6: time window (s)
     step=0.3,               # bar 7: largest one-frame step of hero or enemy (m)
+    web_start=0.15,         # bar 9: a strand's first drawn frame against its event's time (s; a strand folded into the hand is drawn from a frame or two later)
 )
 CAM_SETTLE = 0.45        # s: the blend in from the follow camera (0.35 s; 0.25 s for Kill_Heavy_v1) is over
 CAM_PULL = 0.05          # m: a frame whose camera actor the take's wall avoidance (vf14) moved by more than this is left out of the position comparison
@@ -700,9 +701,112 @@ def bar_gunman(P: Pair):
     return (FAIL if shots else PASS), (f"{len(shots)} shot events of the guest {P.gid}" + ("" if shots else "; the guest was not asked to shoot (weak evidence unless it was armed)"))
 
 
+def hero_clip_stem(host: Host, hm: tuple):
+    """The install's hero clip file name (no extension) of the host move: the move's camera clip (combat.csv fin_cam) names it (`..._cam3` / `..._camera2`)."""
+    for i in range(hm[0], hm[1]):
+        cell = host.rows[i].get("fin_cam", "-")
+        if cell and cell != "-":
+            stem = re.sub(r"_cam(era)?\d*$", "", cell.split("/")[0])
+            return stem if stem.endswith("_spiderman") else stem + "_spiderman"
+    return None
+
+
+_CLIP_EVENTS = None
+
+
+def install_events(stem: str):
+    """(duration, events) of the hero clip's web events as the install authors them: [(time s, type, payload)]: StartWebLineEvent / StopWebLineEvent, AnimSpawnActorEvent of a
+    cine web, AnimPropActionEvent of a Prop_WebLine (docs/re/melee-weblines.md). assets/clip_events.py's reader."""
+    global _CLIP_EVENTS
+    if _CLIP_EVENTS is None:
+        sys.path[:0] = [str(ROOT / "assets"), str(ROOT / "anim")]
+        src = (ROOT / "assets/clip_events.py").read_text().split("rx = [")[0]
+        env = {"__name__": "clip_events"}
+        old = Path.cwd()
+        import os
+        os.chdir(ROOT)
+        try:
+            exec(compile(src, "clip_events.py", "exec"), env)
+        finally:
+            os.chdir(old)
+        _CLIP_EVENTS = env
+    path = None
+    for line in open(ROOT / "data/msm2/asset_list.txt"):
+        p = line.split("\t")
+        if len(p) > 1 and p[1] == "animclip" and p[0].split("\\")[-1] == stem + ".animclip":
+            path = p[0]
+            break
+    if path is None:
+        return None
+    import os
+    os.chdir(ROOT)
+    fps, dur, ev = _CLIP_EVENTS["events"](path)
+    out = []
+    for time, kind, typ, obj in sorted(ev, key=lambda e: e[0]):
+        t = time / 65535 * dur
+        o = obj if isinstance(obj, dict) else {}
+        if typ == "StartWebLineEvent":
+            loc = (o.get("OverrideLocation") or {})
+            part = ((loc.get("Obj") or {}).get("ParticipantType")) if isinstance(loc, dict) else None
+            if loc.get("Type") in ("WebLineLocationLocator", "WebLineLocationDefault") and part == "kHost":
+                continue  # a location on the hero himself: not hosted (melee_weblines.cpp)
+            hand = o.get("HandType", "kDefault")
+            for _ in range(2 if hand == "kBothHands" else 1):
+                out.append((t, "line", hand))
+        elif typ == "StopWebLineEvent":
+            out.append((t, "stop", o.get("HandType", "kDefault")))
+        elif typ == "AnimSpawnActorEvent" and "proj_web_cine" in str(o.get("Actor", "")):
+            out.append((t, "cine", o.get("DriverName", "")))
+        elif typ == "AnimPropActionEvent" and str(o.get("PropName", "")).startswith("Prop_WebLine") and o.get("ActionType") == "kAttachLocator":
+            out.append((t, "prop", o.get("PropName")))
+    return dur, out
+
+
+def host_strands(host: Host, hm: tuple):
+    """The web strands the host drew in the move (combat_webs.csv): kind 5 ropes (the melee web lines) and kind -1 strands (cine and prop webs), as [(kind, first s, last s)]
+    on the move's clock (seconds since its first row), by their handle; a handle that is back after a gap is one strand."""
+    p = host.dir / "combat_webs.csv"
+    if not p.exists():
+        return None
+    frame_of = {int(r["frame"]): i for i, r in enumerate(host.rows)}
+    seen: dict = {}
+    for r in csv.DictReader(open(p)):
+        k = int(r["kind"])
+        i = frame_of.get(int(r["frame"]))
+        if k not in (5, -1) or i is None or not hm[0] <= i < hm[1] + 120:
+            continue
+        t = host.t[i] - host.t[hm[0]]
+        a = seen.setdefault((k, int(r["rope"])), [t, t])
+        a[1] = t
+    return sorted(((k, a, b) for (k, _), (a, b) in seen.items()), key=lambda x: x[1])
+
+
+def bar_webs(P: Pair):
+    """9 web lines: the web strands the install's hero clip shows (its StartWebLineEvents, cine web spawns, prop web events) are drawn by the host: as many strands, each starting within
+    WEB_START of its event. Where MSM2's shot was a line the host's is the same ported rope; a strand's end is not compared (MSM2's ends are the clips' and the ropes' own)."""
+    stem = hero_clip_stem(P.h, (P.a, P.b))
+    if stem is None:
+        return UNKNOWN, "the host move has no camera clip row (fin_cam): the hero clip is unknown"
+    got = install_events(stem)
+    if got is None:
+        return UNKNOWN, f"{stem}: not in the install's asset list"
+    dur, ev = got
+    want = sorted(t for t, kind, _ in ev if kind != "stop")
+    strands = host_strands(P.h, (P.a, P.b))
+    if strands is None:
+        return UNKNOWN, "no combat_webs.csv in the session"
+    kinds = " ".join(sorted(f"{kind}@{t:.2f}" for t, kind, _ in ev if kind != "stop"))
+    if not want:
+        return (PASS if not strands else UNKNOWN), f"{stem}: the install shows no web strand; the host drew {len(strands)}"
+    first = [a for _, a, _ in strands]
+    ok = len(first) >= len(want) and all(abs(f - w) <= TOL["web_start"] for f, w in zip(sorted(first), want))
+    late = [round(f - w, 2) for f, w in zip(sorted(first), want)]
+    return (PASS if ok else FAIL), f"{stem}: the install shows {len(want)} strands ({kinds}); the host drew {len(strands)}, first frames minus the events' times {late} s (limit {TOL['web_start']} s)"
+
+
 BARS = [("1 enemy plays his clip", bar_clip), ("2 pair placed as MSM2's", bar_place), ("3 contact moments", bar_contact),
         ("4 slow motion", bar_timescale), ("5 finisher camera", bar_camera), ("6 sounds", bar_audio), ("7 no teleport", bar_steps),
-        ("8 gunman silent", bar_gunman)]
+        ("8 gunman silent", bar_gunman), ("9 web lines", bar_webs)]
 
 
 def run_bars(P: Pair) -> list:
