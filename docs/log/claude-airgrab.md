@@ -120,3 +120,22 @@ anim/bake_classes.py (ENEMY_CLASSES + the air throw's two classes); gta/harness/
 - The camera shakes (heavy at the jerk, medium at the catch) are not checked offline; not looked for in the clip.
 - The lean/tumble on a real car and the strain on a helicopter: the clip shows the helicopter pitching during the hold, but GTA's own hover control also moves it; I did not separate the two.
 - The close-range failure the user saw is not reproduced live (above); the fix is verified in the rig and on the roof.
+
+## Lead review (2026-10-22)
+
+- Read: webropes.cpp onTarget (an entity line's end query answers only its entity), webwhip.cpp (air classes, strain, shakes), crossgame.cpp carryMove /
+  carryLean, whipcarry.h, ported.cpp (hang drops vertical root motion), world.cpp (aircraft). Stacked on main 6d5b17566 (no conflicts).
+- Bake and install [run]: anim/bake_classes.py (peter) 17:33 -> 17:42, `--actor hunter` 17:42 -> 17:44 (one nice-10 core; wall-clock about 11 min); class0..4 +
+  enemy0 with websling_throwdown(_intro, _fire) for the hero and the hunter; anim/pack.py install of all 16 dictionaries with GTA stopped.
+- ctest with the new bake: 12 web rigs; weblineend_host failed 6 checks, all the air cases: the bounds-centre line 0.354 m off the test's point. The carried ped's
+  matrix stays upright (printed), the air throw's counterpart pose raises its bounds centre; the line is on the body (worst 0.16 m). The test now checks the
+  point on the upright (ground) carry and the body in the air (0f2c8a3d0-ish: "weblineend_host: the bounds-centre point ..."). Pass. Own mutant: onTarget
+  removed: 16 checks fail.
+- Live [run: agroof-20261022-175435, plugin de8efdbfe]: roof, ped 14 m past the edge: web_line_fire 26, web_whip 93 (websling_throwdown_intro 20 frames,
+  websling_throwdown 73), Trevor's height 66.17 m through the whole web_whip, one line on the ped (farthest 0.87 m). Sheet at 6 / s looked at: he curls, arches,
+  the ped comes up the line and past him, he hangs, falls, lands. The harness's run-up met a roof AC unit for about 3 s first (route, not the mod).
+- Live [run: agheli-20261022-*, same plugin]: the helicopter's step per frame alternated 1.6 / 3.6 .. 4.1 m for 0.4 s (frames 14676 .. 14697): carryMove placed it on
+  `to` and GTA's physics then carried it 1.67 m (100 m/s) past, so the next frame's pull fell under the cap. Fixed by the lead (303e90b00): placed short of `to` by the
+  capped step. After [run: agheli2-*]: 188 174 182 151 169 167 176 173 171 167 171 177 140 ... 37 m/s, 0.63 s from 67.5 m out and 37 m up (before 0.61 s).
+- Seen and not addressed (the user's "think about how it looks when i'm on the ground"): with the camera tilted up at the helicopter the follow camera sits close
+  behind his back looking at the sky; the helicopter is out of the picture for most of the pull and the spin (agheli2 sheet, 12.5 .. 19.5 s).
