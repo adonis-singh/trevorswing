@@ -210,7 +210,7 @@ def press_and_watch(n: int, spec: str, a, out: Path, watch: list[int], note: str
     for ped in watch:
         bot = bot_info(ped)
         f = fate[ped]
-        if not bot and not f.get("dead") and "dead" not in f:
+        if int(models[ped]["health"]) <= 0 or (not bot and "dead" not in f):  # corpses of earlier runs are no case
             continue
         taken = bot[0][0] if bot else None
         clips, first_clip, last_clip, notplay = [], None, None, 0
