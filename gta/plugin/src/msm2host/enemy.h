@@ -210,7 +210,7 @@ private:
     World* world_ = nullptr;  // the last frame's (a new bot's matrix before its first frame)
     // Status counters: moves started on a ped, joins, moves that ended before the join; the last frame's hero.
     std::map<uint32_t, int> picks_;  // the react nodes started, by class (status)
-    int starts_ = 0, joins_ = 0, misses_ = 0, unreacted_ = 0, ragdolls_ = 0, clipReplays_ = 0;  // unreacted: joins the react graph picked nothing for; clipReplays: clips GTA stopped playing that were started again
+    int starts_ = 0, joins_ = 0, misses_ = 0, unreacted_ = 0, ragdolls_ = 0, clipReplays_ = 0, responses_ = 0;  // responses: joins the react graph answered with an attack response (the bot counters, GTA's AI takes it back); unreacted: joins the react graph picked nothing for; clipReplays: clips GTA stopped playing that were started again
     int deathAnims_ = 0;  // death animations started (deathAnim)
     int wallFlops_ = 0;   // BotStateWallFlop entered (wallFlopReact)
     int genericGround_ = 0, genericAir_ = 0;  // generic hit reacts started (genericReact)
