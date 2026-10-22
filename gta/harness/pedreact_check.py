@@ -17,11 +17,15 @@ import csv
 import math
 import os
 import shutil
+import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
 
 import gtactl as g
+
+HARNESS = Path(__file__).resolve().parent
 
 PHASES = ["Waiting", "Synced", "KnockUp", "HitReact", "Done", "Ragdoll", "Managed", "Carried", "Tense"]
 STATUS = ("enemy_starts", "enemy_joins", "enemy_misses", "enemy_unreacted", "enemy_ragdolls", "enemy_replays")
@@ -40,7 +44,74 @@ def host_idle() -> None:
     raise RuntimeError("pedreact_check: the host did not take Trevor back")
 
 
-def run_case(n: int, spec: str, a, out: Path) -> dict:
+def start_video(path: Path) -> subprocess.Popen:
+    gs = subprocess.run([str(HARNESS / "gta.sh"), "pid"], check=True, capture_output=True, text=True).stdout.strip()
+    cap = subprocess.Popen([sys.executable, str(HARNESS.parent.parent / "harness/capture.py"), gs, str(path), str(path.with_suffix(".frames.csv"))],
+                           stdout=subprocess.PIPE, text=True)
+    if cap.stdout.readline().strip() != "capturing":
+        raise RuntimeError("pedreact_check: the video capture did not start")
+    return cap
+
+
+def pick_ambient(x: float, y: float, h: float, lo: float, hi: float):
+    """The ambient ped (not spawned by this script) nearest to Trevor inside a 50 degree cone ahead, lo..hi metres away: (handle, distance) or None."""
+    fx, fy = -math.sin(h), math.cos(h)
+    best = None
+    for row in g.send("peds 60").split(";"):
+        f = row.split(":")
+        if len(f) < 3 or not f[0].isdigit():
+            continue
+        px, py, _ = map(float, f[2].split(","))
+        d = math.hypot(px - x, py - y)
+        if not lo <= d <= hi or ((px - x) * fx + (py - y) * fy) / max(d, 0.01) < 0.64:
+            continue
+        w = g.parse(g.send(f"pedwatch {f[0]}"))
+        if w.get("dead") == "1" or w.get("ragdoll") == "1" or w.get("type") == "28":  # type 28: animals
+            continue
+        if best is None or d < best[1]:
+            best = (int(f[0]), d)
+    return best
+
+
+def run_ambient(n: int, spec: str, a, out: Path) -> list[dict]:
+    """AMBIENT[/LO/HI]: the crowd's own ped nearest ahead in LO..HI metres (default 6..20), left as it is (its walk, its scenario, its own model)."""
+    parts = (spec.split("/") + [""] * 3)[:3]
+    lo, hi = float(parts[1] or 6), float(parts[2] or 20)
+    g.send("maxwanted 0")
+    ped = None
+    for attempt in range(a.tries):
+        # Trevor goes to a spot of the crowd and turns to the ped that is nearest ahead of him
+        spot = a.spots[(n + attempt) % len(a.spots)].replace("/", " ")
+        g.send(f"tp {spot} 0", 60)
+        host_idle()
+        time.sleep(1.0)
+        st = g.parse(g.send("state"))
+        x, y, _ = map(float, st["pos"].split(","))
+        crowd = [r.split(":") for r in g.send("peds 40").split(";") if r.split(":")[0].isdigit()]
+        if not crowd:
+            continue
+        target = min(crowd, key=lambda f: math.hypot(float(f[2].split(",")[0]) - x, float(f[2].split(",")[1]) - y))
+        tx, ty, _ = map(float, target[2].split(","))
+        head = (math.degrees(math.atan2(-(tx - x), ty - y)) + 360) % 360
+        g.send(f"tp {x:.2f} {y:.2f} {st['pos'].split(',')[2]} {head:.1f}", 60)
+        g.send("native SET_GAMEPLAY_CAM_RELATIVE_HEADING v f:0")
+        host_idle()
+        time.sleep(0.6)
+        st = g.parse(g.send("state"))
+        x, y, _ = map(float, st["pos"].split(","))
+        found = pick_ambient(x, y, math.radians(float(st["heading"])), lo, hi)
+        if found:
+            ped, dist = found
+            break
+    if ped is None:
+        return [{"case": spec, "verdict": "ERROR no ambient ped ahead"}]
+    crowd = [int(r.split(":")[0]) for r in g.send("peds 45").split(";") if r.split(":")[0].isdigit()]
+    return press_and_watch(n, spec, a, out, crowd, f"ambient target-candidate d={dist:.1f}")
+
+
+def run_case(n: int, spec: str, a, out: Path) -> list[dict]:
+    if spec.startswith("ambient"):
+        return run_ambient(n, spec, a, out)
     parts = (spec.split("/") + [""] * 5)[:5]
     model = parts[0]
     ptype = int(parts[1] or 26)
@@ -73,89 +144,105 @@ def run_case(n: int, spec: str, a, out: Path) -> dict:
     elif situation != "stand":
         raise SystemExit(f"unknown situation {situation}")
     time.sleep(a.settle)
-    watch0 = g.parse(g.send(f"pedwatch {ped}"))
+    lines = press_and_watch(n, spec, a, out, [ped], "")
+    g.send(f"delete {ped}")
+    return lines
+
+
+def press_and_watch(n: int, spec: str, a, out: Path, watch: list[int], note: str) -> list[dict]:
+    """Taps Y and watches the peds in `watch` for --seconds. One line per ped the bot host drove; when it drove none, one line saying what died."""
+    w0 = g.parse(g.send("pedwatch " + " ".join(map(str, watch))))
+    models = {}
+    for p in watch:
+        models[p] = g.parse(g.send(f"pedwatch {p}"))
     before = counters()
+    cap = start_video(out / f"pedreact_{n}.mkv") if a.video else None
     g.send("log combat")
     t0 = time.time()
     g.send("pad buttons=Y")
     time.sleep(0.1)
     g.send("pad off")
-    press = g.parse(g.send(f"pedwatch {ped}"))
-    polls = []
+    press = g.parse(g.send("pedwatch " + " ".join(map(str, watch))))
+    pf = int(press["frame"])
+    fate: dict[int, dict] = {p: {} for p in watch}
     while time.time() - t0 < a.seconds:
-        w = g.parse(g.send(f"pedwatch {ped}"))
-        polls.append(w)
+        w = g.parse(g.send("pedwatch " + " ".join(map(str, watch))))
+        fr = int(w["frame"])
+        for cell in w["all"].split(";"):
+            p, health, dead, ragdoll = (int(v) for v in cell.split(":"))
+            f = fate[p]
+            if dead and "dead" not in f:
+                f["dead"] = fr - pf
+            if ragdoll and "ragdoll" not in f:
+                f["ragdoll"] = fr - pf
+            if health < int(models[p]["health"]) and "hurt" not in f:
+                f["hurt"] = fr - pf
         time.sleep(0.03)
     g.send("log off")
+    if cap:
+        cap.send_signal(signal.SIGINT)
+        cap.wait(timeout=30)
     after = counters()
     rows = list(csv.DictReader(open(g.CTL / "combat.csv")))
     shutil.copy(g.CTL / "combat.csv", out / f"pedreact_{n}.csv")
-    pf = int(press["frame"])
-    # the ped's fate by frame
-    dead_frame = next((int(w["frame"]) for w in polls if w["dead"] == "1"), None)
-    ragdoll_frame = next((int(w["frame"]) for w in polls if w["ragdoll"] == "1"), None)
-    # the bot host's rows
-    taken, clip_frames, gap, longest_gap, last_clip_frame, first_clip_frame = None, 0, 0, 0, None, None
-    clips = []
+    delta = " ".join(f"{k.split('_', 1)[1]}={after[k] - before[k]}" for k in STATUS if after[k] - before[k])
     hero = []
-    notplay = 0
     for r in rows:
         fr = int(r["frame"])
-        if fr < pf - 1:
-            continue
-        if not hero or hero[-1][1] != r["host"]:
+        if fr >= pf - 1 and (not hero or hero[-1][1] != r["host"]):
             hero.append((fr - pf, r["host"]))
-        cell = r.get("enemy", "")
-        info = None
-        for part in cell.split(";"):
-            f = part.split(":")
-            if len(f) >= 6 and f[0] == str(ped):
-                sent_gta = f[-1].split("/") if "/" in f[-1] else ["-1", "-1"]
-                info = (int(f[1]), f[2], float(sent_gta[0]), float(sent_gta[1]))
-        if info is None:
-            if taken is not None and last_clip_frame is not None:
-                gap += 1
+    herostr = " ".join(f"{f}:{s}" for f, s in hero[:6])
+
+    def bot_info(ped: int):
+        out_rows = []
+        for r in rows:
+            fr = int(r["frame"])
+            if fr < pf - 1:
+                continue
+            for part in r.get("enemy", "").split(";"):
+                f = part.split(":")
+                if len(f) >= 6 and f[0] == str(ped):
+                    sent_gta = f[-1].split("/") if "/" in f[-1] else ["-1", "-1"]
+                    out_rows.append((fr - pf, int(f[1]), f[2], float(sent_gta[1])))
+        return out_rows
+
+    lines = []
+    for ped in watch:
+        bot = bot_info(ped)
+        f = fate[ped]
+        if not bot and not f.get("dead") and "dead" not in f:
             continue
-        if taken is None:
-            taken = fr - pf
-        phase, clip, sent, gta = info
-        playing = clip not in ("", "-") and gta >= 0.0
-        if clip not in ("", "-") and gta < 0.0:
-            notplay += 1
-        if playing:
-            clip_frames += 1
-            if first_clip_frame is None:
-                first_clip_frame = fr - pf
-            last_clip_frame = fr - pf
+        taken = bot[0][0] if bot else None
+        clips, first_clip, last_clip, notplay = [], None, None, 0
+        for fr, phase, clip, gta in bot:
+            if clip in ("", "-"):
+                continue
+            if gta < 0.0:
+                notplay += 1
+                continue
+            first_clip = fr if first_clip is None else first_clip
+            last_clip = fr
             if not clips or clips[-1][1] != clip:
-                clips.append((fr - pf, clip))
-            longest_gap = max(longest_gap, gap)
-            gap = 0
+                clips.append((fr, clip))
+        dead = f.get("dead")
+        quiet = None if dead is None or last_clip is None else (dead - last_clip) / 60.0
+        if dead is None and "ragdoll" not in f:
+            verdict = "ALIVE"
+        elif not bot:
+            verdict = "DIED-UNDRIVEN"
+        elif first_clip is None:
+            verdict = "NO-REACT"
+        elif quiet is not None and quiet > a.late:
+            verdict = "STANDS"
         else:
-            gap += 1
-    dead_rel = None if dead_frame is None else dead_frame - pf
-    fps = 60.0
-    if dead_rel is not None and last_clip_frame is not None:
-        quiet = (dead_rel - last_clip_frame) / fps
-    else:
-        quiet = None
-    if dead_rel is None and ragdoll_frame is None:
-        verdict = "ALIVE"
-    elif first_clip_frame is None:
-        verdict = "NO-REACT"
-    elif quiet is not None and quiet > a.late:
-        verdict = "STANDS"
-    else:
-        verdict = "OK"
-    delta = {k: after[k] - before[k] for k in STATUS}
-    line = {
-        "case": spec, "verdict": verdict, "taken_f": taken, "clip_f": first_clip_frame, "dead_f": dead_rel, "ragdoll_f": ragdoll_frame - pf if ragdoll_frame else None,
-        "quiet_s": None if quiet is None else round(quiet, 2), "clips": ",".join(f"{f}:{c}" for f, c in clips[:4]), "clip_notplaying": notplay,
-        "hero": " ".join(f"{f}:{s}" for f, s in hero[:6]), "d": " ".join(f"{k.split('_',1)[1]}={v}" for k, v in delta.items() if v),
-        "type": watch0.get("type"), "model": watch0.get("model"), "health0": watch0.get("health"),
-    }
-    g.send(f"delete {ped}")
-    return line
+            verdict = "OK"
+        m = models[ped]
+        lines.append({"case": spec, "ped": ped, "verdict": verdict, "taken_f": taken, "clip_f": first_clip, "dead_f": dead, "ragdoll_f": f.get("ragdoll"), "hurt_f": f.get("hurt"),
+                      "quiet_s": None if quiet is None else round(quiet, 2), "clips": ",".join(f"{fr}:{c}" for fr, c in clips[:4]), "clip_notplaying": notplay,
+                      "hero": herostr, "d": delta, "type": m.get("type"), "model": m.get("model"), "health0": m.get("health"), "note": note})
+    if not lines:
+        lines.append({"case": spec, "verdict": "NO-TARGET", "hero": herostr, "d": delta, "note": note})
+    return lines
 
 
 def main() -> None:
@@ -165,8 +252,12 @@ def main() -> None:
     ap.add_argument("--heading", type=float, default=150.0)
     ap.add_argument("--seconds", type=float, default=7.0)
     ap.add_argument("--settle", type=float, default=1.0, help="seconds between the spawn's task and the press")
+    ap.add_argument("--video", action="store_true", help="record each case (pedreact_N.mkv)")
+    ap.add_argument("--tries", type=int, default=4, help="ambient: spots tried per case before giving up")
+    ap.add_argument("--spots", default="195.0/-933.0/30.7,160.0/-985.0/30.1,230.0/-930.0/29.0,175.0/-880.0/31.0", help="ambient: where Trevor goes (X/Y/Z, comma separated)")
     ap.add_argument("--late", type=float, default=0.7, help="seconds a ped may lie between its last clip frame and its death")
     a = ap.parse_args()
+    a.spots = a.spots.split(",")
     out = Path(os.environ["TS_SESSION_DIR"])
     g.send("play 1")
     g.send("god 1")
@@ -175,11 +266,12 @@ def main() -> None:
     lines = []
     for n, spec in enumerate(a.cases):
         try:
-            ln = run_case(n, spec, a, out)
+            got = run_case(n, spec, a, out)
         except Exception as e:  # a case that fails to run is a line, not the end of the sweep
-            ln = {"case": spec, "verdict": f"ERROR {e}"}
-        lines.append(ln)
-        print(" | ".join(f"{k}={v}" for k, v in ln.items() if v not in (None, "")), flush=True)
+            got = [{"case": spec, "verdict": f"ERROR {e}"}]
+        for ln in got:
+            lines.append(ln)
+            print(" | ".join(f"{k}={v}" for k, v in ln.items() if v not in (None, "")), flush=True)
     with open(out / "pedreact.tsv", "w") as f:
         keys = sorted({k for ln in lines for k in ln})
         w = csv.DictWriter(f, keys, delimiter="\t")
