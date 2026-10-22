@@ -661,7 +661,7 @@ public:
     // TransitionHitReact's inputs and answer on the last step that recorded hits (HTM +0x7d0, the air test's mover
     // values, the re-react cooldown, taken or not), then cleared.
     virtual std::string hitNote() = 0;
-    // combat.csv's fin_cam column: the finisher's anim camera clip as "name/clip time/lens deg/pick", "-" without one (the pick: "own" MSM2's best facing, "forced" g_forcedCameraClip).
+    // combat.csv's fin_cam column: the finisher's anim camera clip as "name/clip time/lens deg/pick", "-" without one (the pick: "own" MSM2's best facing, "forced" g_forcedCameraClip); the grab's own camera (grabcam.h) as "grabcam/back/lens/weight/half/circle/orbit".
     virtual std::string finisherCameraRow() const { return "-"; }
     // The stairs smoothing's last frame (stairs.h), for main.cpp's stairs_trace: "lift/mover y/mean/under/up/down/blend/weight/move".
     virtual std::string stairsRow() const { return "-"; }
