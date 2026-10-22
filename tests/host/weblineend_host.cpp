@@ -81,10 +81,13 @@ int main(int argc, char** argv) {
     // the ped is swung; let go (they die 2 s after the throw) they still end within the body. MSM2's end query is restricted to the line's entity, so the ground or a wall behind
     // the ped cannot take the end; before, any line pointing steeply down (a ped within about 2 m, the hero above it) was captured on the floor 1 m or more past the ped and stayed
     // there while the ped was swung up to the hero's height and round.
-    const auto onPed = [](const Result& r, const Ends& e, const std::string& name) {
+    // upright: the ped is carried standing (the ground's throw), so its bounds centre is 0.915 m over its origin. The air throw's counterpart (WebSling_ThrowDown) curls and
+    // arches the ped and its bounds centre rises with the pose (up to 0.35 m in the bake of 2026-10-22, the ped's matrix upright throughout): there the bounds-centre line is held
+    // to the body (worst), the neck line, on a joint, still to its point.
+    const auto onPed = [](const Result& r, const Ends& e, const std::string& name, bool upright) {
         Check(r.after("web_line_fire", "web_whip") && e.ropeFrames > 100 && e.maxRopes == 2 && e.maxPerHand == 1, name + ": the grab, two lines, one a hand: " + r.sequence());
         Check(e.worst < 0.3f, name + ": every line, let go ones too, ends within the ped's body (" + std::to_string(e.worst) + " m)");
-        Check(e.centreOff < 0.2f && e.neckOff < 0.2f, name + ": the right hand's line stays on the bounds centre (" + std::to_string(e.centreOff) + " m off), the left's on the neck (" + std::to_string(e.neckOff) + " m)");
+        Check((!upright || e.centreOff < 0.2f) && e.neckOff < 0.2f, name + ": the right hand's line stays on the bounds centre (" + std::to_string(e.centreOff) + " m off), the left's on the neck (" + std::to_string(e.neckOff) + " m)");
         Check(e.onGround == 0 && e.lost == 0, name + ": no line ends on the floor away from the body, none lost");
     };
     for (const float dist : {1.0f, 1.5f, 2.0f, 3.0f, 5.0f, 10.0f}) {
@@ -94,7 +97,7 @@ int main(int argc, char** argv) {
         const Ends e = Measure(r);
         const std::string name = "Y held, unarmed ped " + std::to_string(int(dist * 10)) + " dm ahead";
         show(name.c_str(), r, e);
-        onPed(r, e, name);
+        onPed(r, e, name, true);
     }
     for (const float dist : {0.8f, 1.5f, 4.0f}) {  // a wall right behind the ped: the line's sweep, 2 m past its centre, would have met it
         PedWorld w;
@@ -104,7 +107,7 @@ int main(int argc, char** argv) {
         const Ends e = Measure(r);
         const std::string name = "Y held, unarmed ped " + std::to_string(int(dist * 10)) + " dm ahead, a wall 0.4 m behind it";
         show(name.c_str(), r, e);
-        onPed(r, e, name);
+        onPed(r, e, name, true);
     }
     for (const float height : {4.0f, 10.0f, 25.0f}) {  // the grab from the air: the lines point steeply down at the ped
         for (const float reach : {1.0f, 1.6f}) {  // the rig's camera looks about 45 degrees down in a fall: a ped nearer than the hero's height is not in the picture
@@ -116,7 +119,7 @@ int main(int argc, char** argv) {
             const Ends e = Measure(r);
             const std::string name = "Y held in free fall ~" + std::to_string(int(height)) + " m up, ped " + std::to_string(int(height * reach)) + " m ahead";
             show(name.c_str(), r, e);
-            onPed(r, e, name);
+            onPed(r, e, name, false);
         }
     }
     for (const float dist : {1.0f, 2.0f, 5.0f}) {  // a tap is the strike: the line fire's two lines to the ped, then the zip to it and the melee move (web_rush_to_melee)
