@@ -279,6 +279,9 @@ struct HostEnemies::Bot {
     Mat4 hold{};
     float heroPhase = 0.0f;
     bool matched = false;
+    // OURS (bodyclear.h): the hero's body as the air throw sent it this frame, the push that keeps the bot's body clear of it, and the bot's body as shown.
+    Body heroBody{}, shown{};
+    Vec3 push{};
     bool fight = false;  // an attack response: GTA's AI takes the ped back fighting the hero
     // The ped's HitPause (docs/re/hit-pause.md): the share its synced reaction asked the hero's pause for, applied (queuedShare) at the next frame's start when the hero's
     // own is, and counting down on the real frame time. While it runs the ped's clips and motion hold.
@@ -2229,6 +2232,8 @@ void HostEnemies::carryBegin(int ped, uint32_t cls) {
     b->hold = b->world;
     b->hold.r[3].y += kStandingPelvis;
     b->heroPhase = 0.0f;
+    b->heroBody = b->shown = {};
+    b->push = {};
     b->phase = Bot::Phase::Carried;
     if (const msm2::wam::GraphNode* n = attachedToWeb()) {
         ++picks_[n->cls];
@@ -2258,6 +2263,19 @@ void HostEnemies::carryPlace(int ped, const Mat4& hold, float phase) {
     if (it == bots_.end() || it->second->phase != Bot::Phase::Carried) return;
     it->second->hold = hold;
     it->second->heroPhase = phase;
+}
+
+void HostEnemies::carryBody(int ped, const Body& hero) {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end() || it->second->phase != Bot::Phase::Carried) return;
+    it->second->heroBody = hero;
+}
+
+bool HostEnemies::carriedBody(int ped, Body* out) const {
+    const auto it = bots_.find(ped);
+    if (it == bots_.end() || it->second->phase != Bot::Phase::Carried || !it->second->shown.valid) return false;
+    *out = it->second->shown;
+    return true;
 }
 
 // A carried bot's matrix: the hold's axes, its pelvis (model space, in the pose it shows) on the hold's point.
@@ -2780,7 +2798,28 @@ void HostEnemies::frame(World& w, double, float dt, const EnemyHero& hero) {
                 }
                 break;
             case Bot::Phase::Carried:
-                b.world = CarriedWorld(b.hold, Pos(b.graph.joint(*in, in->Time(), kPelvisJoint)));
+                {
+                    const msm2::pose::Pose pose = b.graph.pose(*in, in->Time());
+                    b.world = CarriedWorld(b.hold, Pos(pose.Joint(kPelvisJoint)));
+                    // OURS (bodyclear.h): the air throw's person is moved out of the hero's body. The push is found on the bot's body at the web's hold, so it is the one the frame shows.
+                    const auto bodyAt = [&](const Mat4& world) {
+                        return bodyclear::make([&](const char* name, Vec3* at) {
+                            const uint32_t h = msm2::wam::Crc32Name(name);
+                            if (std::find(pose.hashes.begin(), pose.hashes.end(), h) == pose.hashes.end()) return false;
+                            *at = Pos(msm2::Mul(pose.Joint(h), world));
+                            return true;
+                        });
+                    };
+                    const Body person = bodyAt(b.world);
+                    if (b.heroBody.valid && person.valid) {
+                        b.push = bodyclear::resolve(person, b.heroBody, b.push);
+                        SetPos(b.world, Pos(b.world) + b.push);
+                        b.shown = bodyclear::shifted(person, b.push);
+                    } else {
+                        b.shown = person;
+                    }
+                    b.heroBody.valid = false;
+                }
                 break;
             case Bot::Phase::KnockUp: {
                 // BotStateKnockUp's Update (KnockUpState: the env's answers). The state ends itself: over (its phase 3: the descent's time is out, or the

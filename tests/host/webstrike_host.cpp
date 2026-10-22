@@ -391,6 +391,23 @@ int main(int argc, char** argv) {
                     Check(judged >= 40 && clear >= 0.15f, name + ": the line from his hand to the person clears his torso (closest " + std::to_string(clear) + " m over " + std::to_string(judged) + " frames)");
                 }
                 Check(biggestStep < 0.6f, name + ": and moves with it, without a step (largest " + std::to_string(biggestStep) + " m a frame)");
+                // [ours] The person's body never goes through his (bodyclear.h; the user, 2026-10-22: "it just goes through trevor"): the capsules of the two bodies, the person's as the
+                // host shows him, keep a gap through the pull, the carry and the throw. The first frames of the pull (the ped far below) are not close to him at all.
+                {
+                    float worstGap = 1e9f, nearGap = 1e9f;
+                    int judged = 0, under = 0, worstAt = -1;
+                    for (size_t i = first; i < last && i < r.animFrames.size(); ++i) {
+                        const Result::AnimFrame& a = r.animFrames[i];
+                        if (!a.heroBody.valid || !a.pedBody.valid) continue;
+                        const float gp = bodyclear::gap(a.pedBody, a.heroBody);
+                        ++judged;
+                        under += gp < 0.0f;
+                        if (gp < worstGap) worstGap = gp, worstAt = int(i - first);
+                        nearGap = std::fmin(nearGap, gp);
+                    }
+                    std::printf("      the person's body against his: %d frames judged, the least gap %.3f m (at +%d), %d frames overlapping\n", judged, worstGap, worstAt, under);
+                    Check(judged >= 60 && worstGap >= 0.03f, name + ": the person's body never goes through his (least gap " + std::to_string(worstGap) + " m over " + std::to_string(judged) + " frames)");
+                }
             } else {
                 std::printf("      SKIP the air classes: %s has no WebSling_ThrowDown / _Intro (bake them: anim/bake_classes.py)\n", argv[2]);
                 Check(yank > 0 && airYank == 0 && airThrow == 0, name + ": without the bake the ground's classes stay");
