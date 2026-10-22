@@ -156,12 +156,14 @@ void CrossGame::carryMove(int entity, GVec to, float dt, float turn) {
     const Vector3 p = ENTITY::GET_ENTITY_COORDS(entity, true);
     float vx = (to.x - p.x) / dt, vy = (to.y - p.y) / dt, vz = (to.z - p.z) / dt;
     // [ours] GTA's physics will not move an entity faster than about 150 m/s whatever velocity it is given (live: a helicopter pulled in at the same 150 m/s for 26 frames, the
-    // yank's 200 .. 260 m/s lost: docs/log/claude-airgrab.md). Past kMaxVelocity the entity is put on its place instead, with the capped velocity along the way so it is not dragged on.
+    // yank's 200 .. 260 m/s lost: docs/log/claude-airgrab.md). Past kMaxVelocity the entity is placed, with the capped velocity along the way, short of its place by that velocity's
+    // step: GTA's physics step after the script carries it the rest. Placed on `to` itself it ran a step past it and the next frame's pull fell under the cap: the helicopter moved
+    // 1.6 and 4.0 m on alternate frames (agheli-20261022, docs/log/claude-airgrab.md "Lead review").
     const float speed = std::sqrt(vx * vx + vy * vy + vz * vz);
     if (speed > kMaxVelocity) {
-        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(entity, to.x, to.y, to.z, false, false, false);
         const float k = kMaxVelocity / speed;
         vx *= k, vy *= k, vz *= k;
+        ENTITY::SET_ENTITY_COORDS_NO_OFFSET(entity, to.x - vx * dt, to.y - vy * dt, to.z - vz * dt, false, false, false);
     }
     ENTITY::SET_ENTITY_VELOCITY(entity, vx, vy, vz);
     ENTITY::SET_ENTITY_ANGULAR_VELOCITY(entity, 0.0f, 0.0f, turn);
