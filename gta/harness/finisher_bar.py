@@ -764,18 +764,22 @@ def install_events(stem: str):
 
 def host_strands(host: Host, hm: tuple):
     """The web strands the host drew in the move (combat_webs.csv): kind 5 ropes (the melee web lines) and kind -1 strands (cine and prop webs), as [(kind, first s, last s)]
-    on the move's clock (seconds since its first row), by their handle; a handle that is back after a gap is one strand."""
+    on the hero clip's clock (the frame times summed from the move's first row), by their handle; a handle that is back after a gap is one strand."""
     p = host.dir / "combat_webs.csv"
     if not p.exists():
         return None
     frame_of = {int(r["frame"]): i for i, r in enumerate(host.rows)}
+    # the hero's clip clock: the world's frame times summed from the move's first row (the slow motion of a finisher slows the clip, so the wall clock is not the clip's)
+    cum = [0.0]
+    for i in range(hm[0], len(host.rows)):
+        cum.append(cum[-1] + float(host.rows[i]["dt"]))
     seen: dict = {}
     for r in csv.DictReader(open(p)):
         k = int(r["kind"])
         i = frame_of.get(int(r["frame"]))
         if k not in (5, -1) or i is None or not hm[0] <= i < hm[1] + 120:
             continue
-        t = host.t[i] - host.t[hm[0]]
+        t = cum[i - hm[0]]
         a = seen.setdefault((k, int(r["rope"])), [t, t])
         a[1] = t
     return sorted(((k, a, b) for (k, _), (a, b) in seen.items()), key=lambda x: x[1])
