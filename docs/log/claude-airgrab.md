@@ -129,7 +129,7 @@ anim/bake_classes.py (ENEMY_CLASSES + the air throw's two classes); gta/harness/
   enemy0 with websling_throwdown(_intro, _fire) for the hero and the hunter; anim/pack.py install of all 16 dictionaries with GTA stopped.
 - ctest with the new bake: 12 web rigs; weblineend_host failed 6 checks, all the air cases: the bounds-centre line 0.354 m off the test's point. The carried ped's
   matrix stays upright (printed), the air throw's counterpart pose raises its bounds centre; the line is on the body (worst 0.16 m). The test now checks the
-  point on the upright (ground) carry and the body in the air (0f2c8a3d0-ish: "weblineend_host: the bounds-centre point ..."). Pass. Own mutant: onTarget
+  point on the upright (ground) carry and the body in the air (commit "weblineend_host: the bounds-centre point is checked on the upright (ground) carry"). Pass. Own mutant: onTarget
   removed: 16 checks fail.
 - Live [run: agroof-20261022-175435, plugin de8efdbfe]: roof, ped 14 m past the edge: web_line_fire 26, web_whip 93 (websling_throwdown_intro 20 frames,
   websling_throwdown 73), Trevor's height 66.17 m through the whole web_whip, one line on the ped (farthest 0.87 m). Sheet at 6 / s looked at: he curls, arches,
