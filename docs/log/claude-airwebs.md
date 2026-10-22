@@ -100,3 +100,19 @@ the manager's deafness (cause not read); holding the carried person on RT_webEnd
   landing are as before. Other targets (a vehicle in the air) were not run. The sound of the clips was not listened to.
 - The camera of the roof clip is the host's (helicam's work); the user's "janky" may also be that.
 - Only Kill_v13 and v24 were run live among the finishers; Kill_v16 / v25 (Locator lines) keep GTA's hand and were not run.
+
+## Lead review (2026-10-22)
+
+- Read: melee_weblines (deafBefore 0.11 s, a fit: not read why MSM2 drops the 0.100 s event; onHeroJoints), the pose web start as the near end of
+  hero-to-hero ropes, whipcarry followEnd, webwhip faceTarget. Stacked on main 51cf4c365 (no conflicts).
+- Bug found and fixed by the lead (84d961ec3): the cap line `if (person && followEnd) pullLength = ...; else pullLength = vehiclePull(...), sweep = ...`
+  had taken the `else` of `if (person)`: every ground person's pull took the vehicle's duration (and a sweep the person branch does not use). Restored
+  main's branches. No offline test tells them apart (both durations agree under 20 m; the rig's ped is at 4.5 m and its pull ends on the yank clip's
+  phase); a pull-frame check was tried and dropped for that reason.
+- ctest: weblineend, webwhip, webthrow, webstrike, melee_weblines, webropes, finisher_press, enemy, grabcam, vehiclepick: 10 of 10 pass.
+- Looked at: kill_v13_webs_after_sbs (5 / s): no host strand in the first half second; in the last third both sides' strands hang from his hands to
+  floor points. airthrow_after_roof (15 / s, full-resolution crops): the line now leaves his raised hands to the person (2.70 .. 3.0 s) and does not
+  cross his torso; BUT the person's body goes into Trevor's as it is pulled up (their legs and torsos overlap, 2.77 .. 2.83 s).
+- Tried by the lead and reverted (d5158185f / 603eada12): the person held 1 m from the hero's middle (actor + 0.9 m). Offline it changed nothing
+  (pelvis to torso 0.75 m either way); live [run: leadroof2-20261022-201924] the person still met his body at 0.87 .. 0.93 s of the throw (the logged
+  bones' closest 0.48 m; the ped's legs are not logged). Open: the air throw's person against the hero's body (next round). Clip 20 is held back.
