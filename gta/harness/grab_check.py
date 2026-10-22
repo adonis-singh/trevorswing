@@ -217,7 +217,7 @@ def ends_report(label: str, target: int, kind: str, trial: int = 0) -> None:
 
 def pull_report(label: str, target: int, trial: int = 0) -> None:
     """The pull of a far vehicle frame by frame (docs/log/claude-airgrab.md): from the first frame of web_whip on, the target's place seen from Trevor (horizontal distance, height) and
-    its speed (m/s over the game's frame time), until it is within 2 m of its circle's radius and height, i.e. its speed stops falling toward him. Prints the jerk (the first frame it moves
+    its speed (m/s over the game's frame time), until it is on its circle. Prints the jerk (the first frame it moves
     more than 1 m), the arrival and every frame's speed; ends with the largest, and how long the pull took."""
     def rows(name: str) -> list[dict]:
         if trial:
@@ -242,8 +242,10 @@ def pull_report(label: str, target: int, trial: int = 0) -> None:
     if move is None:
         print(f"PULL {label}: the target did not move", flush=True)
         return
-    # arrival: horizontal distance and height stop changing by more than 0.15 m a frame, after the pull began
-    end = next((i for i in range(move + 4, len(out) - 1) if abs(out[i][2] - out[i - 1][2]) < 0.15 and abs(out[i][3] - out[i - 1][3]) < 0.15), len(out) - 1)
+    # arrival: the thing is within 15 % + 0.5 m of the radius and 1.5 m of the height it circles at (the least of both over the next 120 frames)
+    window = out[move:move + 120]
+    rmin, ymin = min(o[2] for o in window), min(o[3] for o in window)
+    end = next((i for i in range(move, len(out)) if out[i][2] <= rmin * 1.15 + 0.5 and out[i][3] <= ymin + 1.5), len(out) - 1)
     seg = out[move:end + 1]
     secs = sum(o[4] for o in seg)
     print(f"PULL {label}: jerk at web_whip frame +{frames.index(out[move][0])}, arrival +{frames.index(out[end][0])}: {secs:.2f} s, from {out[move][2]:.1f} m out and {out[move][3]:.1f} m up, "
