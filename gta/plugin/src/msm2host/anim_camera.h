@@ -207,6 +207,11 @@ inline std::vector<std::string> FinisherCameraClipsOf(const msm2::assets::Dag& d
 class FinisherCameraClips {
 public:
     explicit FinisherCameraClips(std::string gameDir = {}) : dir_(std::move(gameDir)) {}
+    // The install path of the hero clip with this asset id (empty if none).
+    std::string heroPathOf(uint64_t id) {
+        if (!dag_) dag_ = std::make_unique<msm2::assets::Dag>(dir_);
+        return dag_->PathOfId(id, "characters/hero/");
+    }
     // The camera clip paths of the hero clips with these asset ids (sorted, without repeats); none if the move has none.
     std::vector<std::string> forHeroClips(const std::vector<uint64_t>& heroAssets) {
         if (!dag_) dag_ = std::make_unique<msm2::assets::Dag>(dir_);
