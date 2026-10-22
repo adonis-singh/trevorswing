@@ -59,6 +59,11 @@ if(NOT CMAKE_CROSSCOMPILING)
   add_executable(vehiclepick_host vehiclepick_host.cpp)
   target_include_directories(vehiclepick_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include)
   add_test(NAME vehiclepick_host COMMAND vehiclepick_host)
+  # The grab camera of a far or high vehicle's web throw (grabcam.h): the framing, the springs, the wall, the blend in and the hand back.
+  add_executable(grabcam_host grabcam_host.cpp)
+  target_include_directories(grabcam_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include)
+  target_link_libraries(grabcam_host PRIVATE msm2port)
+  add_test(NAME grabcam_host COMMAND grabcam_host)
   # The ground stealth takedown (X toward an unaware ped from behind): the graph's pick, the move's start and its run on the melee manager and the bot host.
   add_executable(takedown_press_host takedown_press_host.cpp ${MSM2HOST}/enemy.cpp ${MSM2HOST}/conduit.cpp)
   target_include_directories(takedown_press_host PRIVATE ${MSM2HOST} ${CMAKE_SOURCE_DIR}/port/include ${CMAKE_SOURCE_DIR}/engine/include ${CMAKE_SOURCE_DIR}/volumes/runtime)

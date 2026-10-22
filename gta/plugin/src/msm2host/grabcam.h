@@ -39,7 +39,7 @@ constexpr float kMargin = 3.0f * kPi / 180.0f;      // between a subject and the
 constexpr float kBackOmega = 2.5f, kPitchOmega = 5.0f, kFovOmega = 4.0f;  // 1/s: the springs
 constexpr float kPullInSpeed = 25.0f, kReleaseSpeed = 8.0f;  // m/s: the camera held short by the world moves in this fast, and out this fast
 constexpr float kBlendIn = 0.7f, kBlendOut = 0.9f;  // s: from the player's camera to this, and back (the camera system's blend)
-constexpr float kLead = 0.5f;                       // the share of the blend in by which the aim and the lens have arrived
+constexpr float kLead = 0.35f;                      // the share of the blend in by which the aim and the lens have arrived
 constexpr double kHoldAfterRelease = 0.35;           // s: the camera keeps the thing in the picture this long after it is let go
 
 // The thing on the web and the hero, as the framing sees them.
