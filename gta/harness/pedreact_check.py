@@ -189,6 +189,11 @@ def press_and_watch(n: int, spec: str, a, out: Path, watch: list[int], note: str
     cap = start_video(out / f"pedreact_{n}.mkv") if a.video else None
     g.send("log combat")
     t0 = time.time()
+    if a.jump:  # the air strike: jump (A), then Triangle this many seconds later
+        g.send("pad buttons=A")
+        time.sleep(0.12)
+        g.send("pad off")
+        time.sleep(a.jump)
     g.send("pad buttons=Y")
     time.sleep(0.1)
     g.send("pad off")
@@ -295,6 +300,7 @@ def main() -> None:
     ap.add_argument("--taps", type=int, default=1, help="Y taps, --tap-gap seconds apart (the first starts the clock)")
     ap.add_argument("--tap-gap", type=float, default=1.0)
     ap.add_argument("--wander-extras", action="store_true", help="the bystanders wander instead of standing")
+    ap.add_argument("--jump", type=float, default=0.0, help="tap A, then Y this many seconds later (the strike from the air)")
     ap.add_argument("--video", action="store_true", help="record each case (pedreact_N.mkv)")
     ap.add_argument("--tries", type=int, default=4, help="ambient: spots tried per case before giving up")
     ap.add_argument("--spots", default="195.0/-933.0/30.7,160.0/-985.0/30.1,230.0/-930.0/29.0,175.0/-880.0/31.0", help="ambient: where Trevor goes (X/Y/Z, comma separated)")
