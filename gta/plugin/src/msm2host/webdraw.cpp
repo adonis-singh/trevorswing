@@ -28,7 +28,7 @@ void WebDrawer::draw(const WebRopes& webs, const WebView& view, const std::vecto
                                          uint32_t(lines_.size()), tris_, parts_));
             if (r.slot == 0 || r.slot == 1) {
                 const WebRopes::Hand& h = webs.lastHand(r.slot);
-                lines_.back().hand = toGta(h.webStart), lines_.back().poseStart = toGta(h.poseStart), lines_.back().poseEnd = toGta(h.webEnd);
+                lines_.back().hand = toGta(h.webStart), lines_.back().poseStart = toGta(h.poseStart), lines_.back().poseEnd = toGta(h.webEnd), lines_.back().posePelvis = toGta(h.posePelvis);
             }
         }
     });

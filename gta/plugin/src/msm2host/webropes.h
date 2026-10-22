@@ -83,6 +83,7 @@ public:
     // rope's aim, manager +0x414).
     struct Hand {
         Vec3 webStart, gunAttach, webAttach, webEnd;
+        Vec3 posePelvis{};  // diagnostic only (combat_webs.csv pp_*): the pose's pelvis joint times the actor
         Vec3 poseStart{};  // diagnostic only (combat_webs.csv ps_*): igLoc_*_webStart on MSM2's pose times the actor, where MSM2's own near end is (webStart is GTA's hand)
     };
     const Hand& lastHand(int i) const;
