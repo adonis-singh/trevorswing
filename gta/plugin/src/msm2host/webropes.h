@@ -85,7 +85,7 @@ public:
         Vec3 webStart, gunAttach, webAttach, webEnd;
         Vec3 gtaStart{};    // diagnostic only (combat_webs.csv hand_*): GTA's hand locator, which webStart was before a move put the pose's in its place
         Vec3 posePelvis{};  // diagnostic only (combat_webs.csv pp_*): the pose's pelvis joint times the actor
-        Vec3 poseStart{};  // diagnostic only (combat_webs.csv ps_*): igLoc_*_webStart on MSM2's pose times the actor, where MSM2's own near end is (webStart is GTA's hand)
+        Vec3 poseStart{};  // igLoc_*_webStart on MSM2's pose times the actor, where MSM2's own near end is; webStart is GTA's hand unless a move puts this in its place (traversal.h Output::webNearOnPose); logged as combat_webs.csv ps_*
     };
     const Hand& lastHand(int i) const;
     // The hero's clip events the manager's init 0xaaa5a0 subscribes to: HeroRopeAttachEvent 0xaae010 (hand 0 left,
