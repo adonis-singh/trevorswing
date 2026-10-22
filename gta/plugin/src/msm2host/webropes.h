@@ -83,7 +83,9 @@ public:
     // rope's aim, manager +0x414).
     struct Hand {
         Vec3 webStart, gunAttach, webAttach, webEnd;
+        Vec3 poseStart{};  // diagnostic only (combat_webs.csv ps_*): igLoc_*_webStart on MSM2's pose times the actor, where MSM2's own near end is (webStart is GTA's hand)
     };
+    const Hand& lastHand(int i) const;
     // The hero's clip events the manager's init 0xaaa5a0 subscribes to: HeroRopeAttachEvent 0xaae010 (hand 0 left,
     // 1 right; autoRelease -1 none; config: the event's HeroRopeConfig asset (asset(id)), 0 the kind's) and
     // HeroRopeReleaseEvent 0xaae380.

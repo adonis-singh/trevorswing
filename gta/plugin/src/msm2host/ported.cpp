@@ -392,6 +392,7 @@ public:
         meleeWebFight_.o = this;
         yankWebFight_.o = this;
         yankWeb_.onePerHand(true);
+        meleeWeb_.deafBefore(HostMeleeWebLines::kDeaf);
         camClips_ = FinisherCameraClips(dynamic_cast<FinisherAnim&>(anim).installArchives().dir());
         cineWebs_->setPathOf([this](uint64_t id) { return camClips_.heroPathOf(id); });
         hitTun_ = loadHitReactTuning(tuningDir + "hitreact.tshr");
