@@ -306,7 +306,7 @@ struct Script {
 struct CameraSeen {
     int release = 0, longestMiss = 0, missAfterBlend = 0;  // missAfterBlend: frames without the thing from frame 45 on (the blend in is 42 frames)
     float minHeroSize = 1e9f;  // the least his height is of the picture's height, from frame 45 on
-    float atRelease = 0, after21 = 0, after150 = 0;  // the camera's distance from him at the release and 21 and 150 frames later
+    float atRelease = 0, after21 = 0, after60 = 0, after150 = 0;  // the camera's distance from him at the release and 21, 60 and 150 frames later
     float backStep = 0, backTurn = 0, backEnd = 0;  // from the release on to 3 s after it: the largest step (m) and turn (deg) of a frame, and the camera's distance from him at the end
     float both = 0, hero = 0, thing = 0, nearest = 1e9f, farthest = 0, maxStep = 0, maxTurn = 0, minFov = 1e9f, maxFov = 0;
 };
@@ -623,7 +623,7 @@ static CameraSeen SeenFrom(const Result& r, size_t whip) {
         }
     }
     if (n > 0) c.both = float(both) / float(n), c.hero = float(hero) / float(n), c.thing = float(thing) / float(n);
-    if (end + 150 < r.camPos.size()) c.atRelease = dist(r.camPos[end], r.heroPath[end]), c.after21 = dist(r.camPos[end + 21], r.heroPath[end + 21]), c.after150 = dist(r.camPos[end + 150], r.heroPath[end + 150]);
+    if (end + 150 < r.camPos.size()) c.atRelease = dist(r.camPos[end], r.heroPath[end]), c.after21 = dist(r.camPos[end + 21], r.heroPath[end + 21]), c.after60 = dist(r.camPos[end + 60], r.heroPath[end + 60]), c.after150 = dist(r.camPos[end + 150], r.heroPath[end + 150]);
     for (size_t i = end + 1; i < r.camMat.size() && i <= end + 180; ++i) {
         c.backStep = std::max(c.backStep, dist({r.camMat[i].r[3].x, r.camMat[i].r[3].y, r.camMat[i].r[3].z}, r.camPos[i - 1]));
         const Vec3 f0 = r.camFwd[i - 1], f1 = r.camFwd[i];
@@ -1872,8 +1872,9 @@ int main(int argc, char** argv) {
                     Check(seen.missAfterBlend == 0, name + ": from the blend in's end to the release the vehicle is never out of the picture (" + std::to_string(seen.missAfterBlend) + " frames)");
                     Check(seen.backStep < 1.3f && seen.backTurn < 3.0f && seen.backEnd < 8.0f, name + ": the camera goes back to the player's smoothly after the throw (at most " + std::to_string(seen.backStep) + " m and " + std::to_string(seen.backTurn) +
                                                                                                     " deg a frame, " + std::to_string(seen.backEnd) + " m from him 3 s after the release)");
-                    Check(seen.after21 >= 0.97f * seen.atRelease && seen.after150 <= 0.5f * seen.atRelease, name + ": the camera holds for the flight's first third of a second (" + std::to_string(seen.after21) + " of " + std::to_string(seen.atRelease) +
-                                                                                                                 " m) and has come back by 2.5 s (" + std::to_string(seen.after150) + " m)");
+                    Check(seen.after21 >= 0.97f * seen.atRelease && seen.after60 <= 0.6f * seen.atRelease && seen.after150 <= 0.5f * seen.atRelease,
+                          name + ": the camera holds for the flight's first third of a second (" + std::to_string(seen.after21) + " of " + std::to_string(seen.atRelease) + " m), is on its way back after a second (" +
+                              std::to_string(seen.after60) + " m) and has come back by 2.5 s (" + std::to_string(seen.after150) + " m)");
                     Check(seen.minHeroSize >= 0.06f, name + ": Trevor is at least 6 % of the picture's height (" + std::to_string(100.0f * seen.minHeroSize) + " %)");
                     Check(seen.maxStep < 1.3f && seen.maxTurn < 2.5f, name + ": no camera snap (" + std::to_string(seen.maxStep) + " m, " + std::to_string(seen.maxTurn) + " deg a frame)");
                 }

@@ -175,7 +175,7 @@ public:
         phase_ = Phase::Hold;
         yaw_ = bearing(s.hero, s.thing, followYaw);
         const float back = backFor(s, yaw_, kMaxBack);
-        back_.reset(back), effective_ = back;
+        back_.reset(back), effective_ = back, held_ = false;
         const Pose p = aim(eyeAt(s, yaw_, back, heightFor(back)), yaw_, points(s));
         pitch_.reset(p.pitch), fov_.reset(clampf(p.fov, kMinFov, kMaxFov));
         pose_ = compose(s);
@@ -190,8 +190,11 @@ public:
         const Vec3 chest{s.hero.x, s.hero.y + kChestHeight, s.hero.z};
         const float cap = clear ? std::max(back_.x * clamp01(clear(chest, eyeAt(s, yaw_, back_.x, heightFor(back_.x)))), 1.0f) : kMaxBack;
         const float target = std::min(back_.x, cap);
-        const float speed = target < effective_ ? kPullInSpeed : kReleaseSpeed;
-        effective_ += clampf(target - effective_, -speed * dt, speed * dt);
+        // The world holds the camera short at most kPullInSpeed in; once it lets go the camera goes out at kReleaseSpeed until it is where its spring is; else it is the spring's.
+        if (target < effective_) effective_ = std::max(target, effective_ - kPullInSpeed * dt);
+        else if (held_) effective_ = std::min(target, effective_ + kReleaseSpeed * dt);
+        else effective_ = target;
+        held_ = effective_ < back_.x - 0.01f;
         pose_ = compose(s);
         const Pose need = aim(pose_.position, yaw_, points(s));
         pitch_.step(need.pitch, kPitchOmega, dt);
@@ -211,6 +214,7 @@ private:
     }
     Phase phase_ = Phase::Off;
     float yaw_ = 0.0f, effective_ = 0.0f;
+    bool held_ = false;  // the world held the camera short last frame
     Spring back_, pitch_, fov_;
     Pose pose_;
 };
