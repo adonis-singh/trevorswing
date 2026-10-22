@@ -181,3 +181,25 @@ also really annoying that when I web zip attack some peds, they get hit and it m
 19 is good. in 20, it highlights an important issue ive seen in other places too. the webs attached to the ground, not to the subject. this also happens when I'm very close to the target, it attaches web to the ground next to them, not on them but it still does the whole swing and looks weird
 
 - ACCEPTED: 19 (the helicopter grab). P11: the grab's web lines end on the ground beside the target (from above, as in 20, and at close range); worker claude-weblineend.
+
+## Verbatim (the user, 2026-10-22, answers; with a screenshot of clip 20: Trevor in mid-air, legs as if standing)
+> Late web-zip deaths: I couldn't reproduce them. I need to know who the target was and what happened just before.
+
+it was just normal peds, I triangle'd on them and it did the whole animation and noise, but they stood normally and then a second later, after, just fell over with no feedback
+
+12-16 look all good anim wise, but some don't have webs where they should attaching to the enemy/elsewhere.
+
+in 20, as in the screenshot, he also looks like he's standing midair. see if theres a more appropriate msm animation to use here thats more like throwing someone midair? ik he can do this with fire hydrants and boxes and stuff in places
+
+for heli, it coming closer is way too boring and same-y. you put a web on it and it just moves in a straight line towards trevor at like 10 meters per second or whaetever, it feels bad.
+
+throw arm looks fine in the clips i can see
+
+## Triage (lead's reading; not the user's words)
+- P10 again: the ped's reaction does not play at all ("stood normally"), then the death lands a second later with no reaction. Not seen with the harness's
+  test peds (one male model, a_m_y_skater_01): first suspect, ped models whose skeleton or clip set the bake does not cover (women, other body types).
+- Finishers 12 .. 16: ACCEPTED as animation. Open: MSM2's web lines in the finishers (to the enemy and to the surroundings) are not all drawn.
+- P12 clip 20: the grab from mid-air plays the ground whip's pose (he "stands" in the air). Find MSM2's own air throw (the environmental-object throws in
+  the air: hydrants, boxes) and use it for a grab made in the air.
+- P13 the helicopter's pull: a straight line at constant speed "feels bad"; to redesign (ours).
+- The throw's arm: fine (closed).
