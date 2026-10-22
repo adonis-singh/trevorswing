@@ -337,7 +337,27 @@ int main(int argc, char** argv) {
             } else if (bakedAir) {
                 Check(airYank > 0 && airThrow > 0 && yank == 0 && spin == 0 && spinThrow == 0, name + ": the air's pull and throw classes, none of the ground's, no spin phase");
                 Check(r.frames("web_whip") > 40 && r.frames("web_whip") < 200, name + ": the move is the pull and the throw clip: " + std::to_string(r.frames("web_whip")) + " frames");
-                Check(std::fabs(turns) > 1.0f, name + ": the ped goes round him at least once before it is thrown (" + std::to_string(turns) + " turns)");
+                // [ours] The person hangs on the clip's own web end (whipcarry.h followEnd; the user, 2026-10-22, "the web doesn't go with the animation"): from the end of the pull to the
+                // release the ped's place is the pose's RT_webEnd times the hero's actor matrix, and it gets there without a step.
+                Check(r.ropeLog.size() == r.animFrames.size(), name + ": a rope log row for every frame");
+                int onEnd = 0, run = 0, longest = 0;
+                float worst = 0.0f, biggestStep = 0.0f, lastDist = -1.0f;
+                Vec3 prevPed{};
+                bool arrived = false;
+                for (size_t i = first; i < last && i < r.ropeLog.size() && i < r.animFrames.size(); ++i) {
+                    const Vec3 p = {r.ropeLog[i].ped.x, r.ropeLog[i].ped.y + 0.95f, r.ropeLog[i].ped.z}, e = r.animFrames[i].webEndR;  // the ped's pelvis: 0.95 m over its feet (webwhip.cpp kPedHold)
+                    const float d = std::sqrt((p.x - e.x) * (p.x - e.x) + (p.y - e.y) * (p.y - e.y) + (p.z - e.z) * (p.z - e.z));
+                    if (d < 0.35f) arrived = true, ++onEnd, ++run, longest = std::max(longest, run);
+                    else run = 0;
+                    if (arrived && run > 0) {
+                        worst = std::fmax(worst, d);
+                        biggestStep = std::fmax(biggestStep, std::sqrt((p.x - prevPed.x) * (p.x - prevPed.x) + (p.y - prevPed.y) * (p.y - prevPed.y) + (p.z - prevPed.z) * (p.z - prevPed.z)));
+                    }
+                    prevPed = p, lastDist = d;
+                }
+                std::printf("      on the web end (within 0.35 m: the pose is one step behind the carry's): %d of %zu web_whip frames, the longest run %d, the largest step of the ped on it %.2f m, last distance %.2f\n", onEnd, last - first, longest, biggestStep, lastDist);
+                Check(arrived && longest >= 40, name + ": the ped hangs on the pose's web end through the throw clip (longest run " + std::to_string(longest) + " frames)");
+                Check(biggestStep < 0.6f, name + ": and moves with it, without a step (largest " + std::to_string(biggestStep) + " m a frame)");
             } else {
                 std::printf("      SKIP the air classes: %s has no WebSling_ThrowDown / _Intro (bake them: anim/bake_classes.py)\n", argv[2]);
                 Check(yank > 0 && airYank == 0 && airThrow == 0, name + ": without the bake the ground's classes stay");

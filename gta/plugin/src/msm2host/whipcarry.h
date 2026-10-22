@@ -16,6 +16,11 @@
 //     turn per loop of the spin clip, by the clip's own phase (so the speed gains with the loops as MSM2's spin rate does); in the throw phase (4) it goes on to the
 //     release at the throw clip's time to +0x348, ending where the tangent of the circle is the heading from the release place to the aim point (throwaim.h; the heading depends
 //     on the place, which depends on the heading: releaseHeading iterates), so the target leaves toward what the player looks at, from the hero's side;
+//     The air throw's person is the exception (followEnd): MSM2's air throw clips (aggro_airattack_sling_toss*) author ONE web end for both hands, 1.4 .. 2.3 m from them
+//     all through the clip, whose path is a loop in the hero's own vertical plane (behind him and over his head, as he turns over); a ring about him that is level does not
+//     go with that animation (the user, 2026-10-22: "the web doesn't go with the animation, it just goes through trevor"), the line from the hand crossed his body
+//     for a quarter of the throw. So the person is held on the live web end from the end of the pull to the release (the pelvis on igLoc_RT_webEnd, MSM2's own rule for the
+//     ground whip's bot, web-yank.md round twelve), and the line, from the hand to the person, is the clip's own web.
 //   - Thrown: the state's release (the throw clip's time past +0x348): HostWebWhip lets it go.
 // The world moves a vehicle to that place by velocity (World::carryMove), so what it meets on the way is hit by the world's physics; `turn` is the place's angular
 // speed about the hero, which the world gives the vehicle as its own spin (it keeps the same side to him). MSM2 space; no state beyond the stage.
@@ -52,6 +57,9 @@ struct WhipCarry {
     static constexpr float kStrainHz = 7.0f, kStrainAmp = 0.10f, kStrainAmpCar = 0.05f, kStrainRise = 1.2f;
     // OURS: the bearing (atan2(x, z) seen from the hero) falls through the pose's sweep: from the front to the hero's left (+x to -x), as the target goes on the circle.
     static constexpr float kSense = -1.0f;
+    // OURS: the air throw's person is on the web end by the time the throw clip's loop starts (the intro is 7 frames, the clip's first quarter second brings the web end to the
+    // front): its pull takes at most kEndPullMax seconds, whatever the state's yank duration (0.86 s from 25 m).
+    static constexpr float kEndPullMax = 0.40f;
     static constexpr float kOmegaMax = 24.0f;  // rad/s: the fastest the circle is run to meet the aim at the release (a spin at 3 loops a second is 18.8)
     static constexpr float kTwoPi = 6.2831853f;
 
@@ -67,6 +75,7 @@ struct WhipCarry {
     float radius = 0.0f, height = 0.0f;    // the circle
     float omega = 0.0f;                    // |rad/s| of the last frame's advance
     float minTurn = 0.0f;                  // the least it goes round him in the throw phase (rad): the air throw has no spin phase before it (webwhip.cpp kAir*)
+    bool followEnd = false;                // a person in the air throw: the pull ends on, and the carry stays on, the pose's right web end (see the header's Carry)
     bool aircraft = false;                 // a helicopter or plane: its reaction is a lean and a tail swing, a car's a lean and a tumble
     float sweep = 0.0f;                    // the vehicle's pull: the bearing it sweeps through on the way in (rad, in the circle's sense)
     float tLine = 0.0f;                    // the time the line has strained (stage Line)
@@ -199,9 +208,11 @@ struct WhipCarry {
             }
             float rt, yt;
             circle(in, &rt, &yt);
+            const bool onEnd = followEnd && person && in.webEnd;
             const float gap = std::hypot(r0 - rt, y0 - yt);
             if (tPull == 0.0f) {  // the duration is fixed at the first frame, from where the thing is then
                 if (person) pullLength = in.pullTime + std::fmin(std::fmax(gap - kPullNear, 0.0f) / kPullSpeed, kPullExtraMax);
+                if (person && followEnd) pullLength = std::fmin(pullLength, kEndPullMax);
                 else pullLength = vehiclePull(gap, in.pullTime), sweep = std::fmin(gap * kSweepPerM, kSweepMax);
                 jerked = !person;
             } else {
@@ -219,6 +230,11 @@ struct WhipCarry {
                 a = a0 + kSense * sweep * smoother(u);
             }
             pos = {o.x + r * std::sin(a), o.y + y, o.z + r * std::cos(a)};
+            if (onEnd) {  // the pull's end is the live web end: it goes on there, where the clip puts it, without a step
+                const float e = u * u * (3.0f - 2.0f * u);
+                const Vec3 end{in.webEnd->r[3].x, in.webEnd->r[3].y, in.webEnd->r[3].z};
+                pos = {start.x + (end.x - start.x) * e, start.y + (end.y - start.y) * e, start.z + (end.z - start.z) * e};
+            }
             if (!person) react(in, u, tPull);
             if (u >= 1.0f && in.phase >= 3) {
                 stage = Stage::Carry;
@@ -229,6 +245,11 @@ struct WhipCarry {
                 prevPhase = 255;
                 lean = 0.0f;
             }
+        } else if (followEnd && person && in.webEnd) {
+            pos = {in.webEnd->r[3].x, in.webEnd->r[3].y, in.webEnd->r[3].z};
+            azimuth = std::atan2(pos.x - o.x, pos.z - o.z);
+            omega = 0.0f;
+            prevPhase = in.phase, prevClip = in.clipPhase;
         } else {
             if (in.phase == 3) {
                 if (prevPhase == 3) {  // one turn per loop of the spin clip, by its phase

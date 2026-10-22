@@ -397,6 +397,7 @@ struct HostWebWhip::Impl {
     // on the thing's bearing: the body turns with the circle. The throw (4) is the Local's own turn to the aim.
     void faceTarget(bool released) {
         if (what == Target::Weapon || released || carry.stage == WhipCarry::Stage::None || carry.stage == WhipCarry::Stage::Thrown) return;
+        if (carry.followEnd && carry.stage == WhipCarry::Stage::Carry) return;  // the web end is behind him and over him as he turns over: he does not turn to it
         const uint8_t phase = p.b[0x2fc];
         if (phase >= 4) {
             relWeight = 0.0f;
@@ -1110,6 +1111,7 @@ bool HostWebWhip::requestObject(const WebWhipFrame& fr, int entity) {
         put<float>(m.data, 0x88, fr.perk ? fr.perk->holdLarge : 0.0f);
     }
     m.carry.line(person, c.half, c.halfHeight, m.pedPos, c.aircraft, m.air ? 2.0f * 3.14159265f : 0.0f);
+    m.carry.followEnd = m.air && person;  // [ours] the air throw's person hangs on the clip's own web end (whipcarry.h)
     m.relWeight = 0.0f;
     m.requested = true;
     return true;
