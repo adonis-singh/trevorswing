@@ -2,8 +2,8 @@
 """What a ped does when Trevor web-strikes it (Triangle tapped), for many ped models and situations in one session
 (session.py [--attach] --owner X pedreact_check.py CASE...).
 
-A CASE is MODEL[/TYPE][/SITUATION][/DIST][/FACING]: TYPE GET_PED_TYPE's number (4 civmale, 5 civfemale, 6 cop, 26 mission = the harness's default), SITUATION
-one of stand, walk_away, walk_across, wander, scenario, FACING face (towards Trevor: aware by line of sight) or back. Defaults: 26/stand/10/face.
+A CASE is MODEL[/TYPE][/SITUATION][/DIST][/FACING][/EXTRA]: TYPE GET_PED_TYPE's number (4 civmale, 5 civfemale, 6 cop, 26 mission = the harness's default), SITUATION
+one of stand, walk_away, walk_across, wander, scenario, flee, cower, then EXTRA bystanders beside it, FACING face (towards Trevor: aware by line of sight) or back. Defaults: 26/stand/10/face.
 Per case: the ped is spawned DIST metres ahead, Trevor taps Y 0.1 s, the ped and the bot host are watched for --seconds. One line per case, then the verdict:
   OK        the ped played a MSM2 reaction clip (enemy column) and was dead or down within --late seconds of the reaction's first frame
   NO-REACT  the hero struck (or the ped died) and the bot host never drove the ped with a clip
@@ -112,7 +112,8 @@ def run_ambient(n: int, spec: str, a, out: Path) -> list[dict]:
 def run_case(n: int, spec: str, a, out: Path) -> list[dict]:
     if spec.startswith("ambient"):
         return run_ambient(n, spec, a, out)
-    parts = (spec.split("/") + [""] * 5)[:5]
+    parts = (spec.split("/") + [""] * 6)[:6]
+    extra = int(parts[5] or 0)
     model = parts[0]
     ptype = int(parts[1] or 26)
     situation = parts[2] or "stand"
@@ -137,15 +138,25 @@ def run_case(n: int, spec: str, a, out: Path) -> list[dict]:
         g.send(f"native TASK_GO_STRAIGHT_TO_COORD v i:{ped} f:{px + fx * 40:.2f} f:{py + fy * 40:.2f} f:{z:.2f} f:1.0 i:60000 f:0 f:0")
     elif situation == "walk_across":
         g.send(f"native TASK_GO_STRAIGHT_TO_COORD v i:{ped} f:{px - fy * 40:.2f} f:{py + fx * 40:.2f} f:{z:.2f} f:1.0 i:60000 f:0 f:0")
+    elif situation == "flee":
+        g.send(f"native TASK_SMART_FLEE_PED v i:{ped} i:{g.send('native PLAYER_PED_ID i')} f:200.0 i:-1 b:0 b:0")
+    elif situation == "cower":
+        g.send(f"native TASK_COWER v i:{ped} i:30000")
     elif situation == "wander":
         g.send(f"native TASK_WANDER_STANDARD v i:{ped} f:10.0 i:0")
     elif situation == "scenario":
         g.send(f"native TASK_START_SCENARIO_IN_PLACE v i:{ped} s:WORLD_HUMAN_SMOKING i:0 b:1")
     elif situation != "stand":
         raise SystemExit(f"unknown situation {situation}")
+    others = []
+    for i in range(extra):  # bystanders beside the target, wandering
+        o = int(g.parse(g.send(f"spawn_ped {model} {px - fy * (1.2 + 0.8 * i):.2f} {py + fx * (1.2 + 0.8 * i):.2f} {z:.2f} {float(st['heading']) % 360:.1f} {ptype}", 60))["ped"])
+        g.send(f"native TASK_WANDER_STANDARD v i:{o} f:10.0 i:0")
+        others.append(o)
     time.sleep(a.settle)
-    lines = press_and_watch(n, spec, a, out, [ped], "")
-    g.send(f"delete {ped}")
+    lines = press_and_watch(n, spec, a, out, [ped] + others, "")
+    for p in [ped] + others:
+        g.send(f"delete {p}")
     return lines
 
 
