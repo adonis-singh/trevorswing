@@ -76,6 +76,8 @@ def mean(a: np.ndarray, x0: int, y0: int, x1: int, y1: int) -> float:
 
 
 def classify(a: np.ndarray) -> str:
+    if a.shape[0] < 950 or a.shape[1] < 500:
+        return "other"
     # The X cursor sits in the top-left corner; skip it.
     top = a[0:40, 60:]
     # ScriptHookV's "CHECK FOR SCRIPT HOOK V UPDATES ?" box on a new install: a light band across a black screen.
