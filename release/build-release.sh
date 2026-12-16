@@ -91,7 +91,7 @@ cp -a "$REPO/volumes/run_world.sh" "$REPO/volumes/merge_world.py" "$REPO/volumes
 for py in "$REPO"/volumes/*.py; do
     cp -a "$py" "$DIST/volumes/"
 done
-cp -a "$REPO/README.md" "$DIST/"
+cp -a "$REPO/README.md" "$REPO/LICENSE" "$DIST/"
 
 tar -C "$REPO/dist" -czf "$TARBALL" "trevorswing-linux"
 echo "[release] Done: $TARBALL ($(du -h "$TARBALL" | cut -f1))"

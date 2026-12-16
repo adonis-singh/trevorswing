@@ -1,128 +1,124 @@
 # TrevorSwing (Linux Beta)
 
-Port of Marvel's Spider-Man 2 traversal, combat, camera, animations, web wings, and audio running inside **Grand Theft Auto V Enhanced** (Story Mode) on Linux via Proton.
+TrevorSwing brings Marvel's Spider-Man 2 traversal, combat, camera, animations, web wings, and audio into Grand Theft Auto V Enhanced Story Mode on Linux under Proton.
 
-> **Offline Story Mode only.** Always launch with `-nobattleye`. Never enter GTA Online with mods installed.
->
-> **No game assets are redistributed.** Every tuning file, animation dictionary, collision cache, swing volume, ledge path, web-wings mesh, and FX texture is generated locally on your machine from your own legitimate installations of **GTA V Enhanced** and **Marvel's Spider-Man 2 PC**.
+Run GTA V Enhanced in offline Story Mode only with `-nobattleye`, and never enter GTA Online with mods installed. This repository contains no game files or assets; the setup tool generates every tuning file, animation pack, collision cache, swing volume, ledge path, web-wings mesh, and FX texture locally from your own installations of GTA V Enhanced and Marvel's Spider-Man 2 PC.
 
----
+## Requirements
 
-## Target Platform & Requirements
+This beta targets Linux with Proton and a controller (DualSense, Xbox, or XInput). Native Windows packaging will come later.
 
-This beta targets **Linux (Proton + Controller)**. Native Windows packaging is planned separately.
+You need both games installed on the same machine:
 
-- **Games (owned locally on the same machine):**
-  - **Grand Theft Auto V Enhanced** (`GTA5_Enhanced.exe`)
-  - **Marvel's Spider-Man 2 PC** (`Spider-Man2.exe` + `toc`/`dag`/archives — required both during setup and at runtime for Wwise audio/dialogue/SFX)
-- **ScriptHookV** (not bundled): download from [dev-c.com/gtav/scripthookv](https://www.dev-c.com/gtav/scripthookv/) and copy `ScriptHookV.dll` and `dinput8.dll` into your GTA V Enhanced folder.
-- **Controller:** DualSense / Xbox / XInput gamepad (controls follow Marvel's Spider-Man 2).
-- **Linux tools needed for one-time asset generation:**
-  - Python 3.11+ with `numpy`, `scipy`, `pillow`, `shapely`, `scikit-image` (or the repo's `volumes/.venv`)
-  - `.NET 10` runtime (`dotnet`)
-  - `ImageMagick` (`magick`)
-  - Building from source additionally needs `cmake`, `ninja`, `g++`, and `x86_64-w64-mingw32-g++`
+- Grand Theft Auto V Enhanced (`GTA5_Enhanced.exe`)
+- Marvel's Spider-Man 2 PC (`Spider-Man2.exe`, `toc`, `dag`, and archives, used both during asset generation and at runtime for Wwise audio)
 
----
+You also need ScriptHookV Enhanced from [dev-c.com/gtav/scripthookv](https://www.dev-c.com/gtav/scripthookv/), with `ScriptHookV.dll` and `dinput8.dll` copied into your GTA V Enhanced folder.
 
-## Quick Start (Linux)
+Asset generation runs once on Linux and needs:
 
-### 1. Check detected installs
+- Python 3.11+ with `numpy`, `scipy`, `pillow`, `shapely`, and `scikit-image` (or `volumes/.venv`)
+- `.NET 10` runtime (`dotnet`)
+- ImageMagick (`magick`)
+
+If you build from source instead of downloading a release tarball, you also need `cmake`, `ninja`, `g++`, and `x86_64-w64-mingw32-g++`.
+
+## Install
+
+### From a release tarball
+
+Download `trevorswing-linux.tar.gz` from [Releases](https://github.com/adonis-singh/trevorswing/releases), unpack it, and run the setup commands from the extracted folder:
 
 ```bash
-./release/trevorswing.py detect
+tar -xzf trevorswing-linux.tar.gz
+cd trevorswing-linux
+./trevorswing.py detect
+./trevorswing.py build --gta /path/to/GTAV_Enhanced --msm2 /path/to/Spider-Man2
+./trevorswing.py install --gta /path/to/GTAV_Enhanced --msm2 /path/to/Spider-Man2
 ```
 
-Pass `--gta <path>` and/or `--msm2 <path>` to any command if either game is outside your Steam libraries.
+If both games live in your Steam libraries, you can omit `--gta` and `--msm2`.
 
-### 2. Build the binaries (from a source checkout)
+### From source
 
 ```bash
 ./release/build-release.sh
-```
-
-This compiles `TrevorSwing.asi`, `TrevorSwingCore.dll`, `TrevorSwingExeTls.dll`, `RageOpenV.asi`, and the Linux asset-generation tools, and stages a self-contained bundle under `dist/trevorswing-linux/`.
-
-### 3. Generate local runtime assets (one-time, resumable)
-
-```bash
 ./release/trevorswing.py build --gta /path/to/GTAV_Enhanced --msm2 /path/to/Spider-Man2
-```
-
-All generated files are written to `~/.cache/trevorswing/stage` (override with `--stage <dir>`). Each stage checkpoints on completion so an interrupted build resumes cleanly.
-
-### 4. Install into GTA V Enhanced (non-destructive)
-
-```bash
 ./release/trevorswing.py install --gta /path/to/GTAV_Enhanced --msm2 /path/to/Spider-Man2
 ```
 
-What `install` writes:
-- `<GTAV>/TrevorSwing.asi`
-- `<GTAV>/TrevorSwing/` (`TrevorSwingCore.dll`, `TrevorSwingExeTls.dll`, `volumes.tsvol`, `ledgepaths.tslp`, `tuning/`, `anim/graph/`, `cache/`, `logs/`, `install-manifest.json`)
-- `<GTAV>/TrevorSwing.ini` (preserves your existing settings if already present)
-- `<GTAV>/newmods/dlcpacks/trevorswing/dlc.rpf`
-- `<GTAV>/newmods/common/data/dlclist.xml` (merges `<Item>dlcpacks:/trevorswing/</Item>` into your existing `dlclist.xml`, or extracts a fresh base from `update/update.rpf` if none exists)
-- `<GTAV>/RageOpenV.asi` and `RageOpenV.ini` (only if not already installed)
+`build-release.sh` compiles `TrevorSwing.asi`, `TrevorSwingCore.dll`, `TrevorSwingExeTls.dll`, `RageOpenV.asi`, and the Linux helper tools into `dist/trevorswing-linux/` and packages `dist/trevorswing-linux.tar.gz`.
 
-Your GTA saves (`SGTA5*`), `settings.xml`, ScriptHookV files, and any existing mods in `newmods/` are never deleted or overwritten.
+### What `build` and `install` write
 
-### 5. Launch GTA V Enhanced (Story Mode)
+`build` stages generated runtime files under `~/.cache/trevorswing/stage` (override with `--stage <dir>`) and checkpoints each step so an interrupted run can resume.
 
-In Steam, set **GTA V Enhanced -> Properties -> Launch Options** to:
+`install` places the following files in your GTA V Enhanced folder:
+
+- `TrevorSwing.asi`
+- `TrevorSwing/` (`TrevorSwingCore.dll`, `TrevorSwingExeTls.dll`, `volumes.tsvol`, `ledgepaths.tslp`, `tuning/`, `anim/graph/`, `cache/`, `logs/`, `install-manifest.json`)
+- `TrevorSwing.ini` (kept as-is if already present)
+- `newmods/dlcpacks/trevorswing/dlc.rpf`
+- `newmods/common/data/dlclist.xml` (adds `<Item>dlcpacks:/trevorswing/</Item>` to your existing `dlclist.xml`, or extracts a fresh base from `update/update.rpf`)
+- `RageOpenV.asi` and `RageOpenV.ini` (copied only when absent)
+
+Existing GTA saves (`SGTA5*`), `settings.xml`, ScriptHookV files, and other mods in `newmods/` are left untouched.
+
+## Launch
+
+In Steam, open **Grand Theft Auto V Enhanced -> Properties -> Launch Options** and set:
 
 ```text
 WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b" %command% -nobattleye
 ```
 
-Or launch directly with the included helper:
+You can also launch directly from a terminal with `./launch.sh` (from a release tarball) or `./release/launch.sh` (from source).
 
-```bash
-./release/launch.sh
-```
+Load Story Mode and switch to Trevor. With the default `control=fists` setting, switching to unarmed fists enables Spider-Man traversal and combat, and equipping any GTA weapon hands control back to GTA.
 
-Load Story Mode as **Trevor** (or switch to Trevor). With default `control=fists`, switching to unarmed fists activates Spider-Man traversal & combat; equipping any GTA weapon hands control back to GTA.
+## Controls
 
----
+Controls follow Marvel's Spider-Man 2:
 
-## Controls & In-Game Settings
+| Input | Action |
+| --- | --- |
+| `RT` | Web swing, wall run, sprint |
+| `A` | Jump, swing jump, charge jump, air dodge |
+| `Y` | Web wings toggle (in air), web strike, web throw (in combat) |
+| `X` | Melee, air combat, hold for launcher or swing kick |
+| `B` | Dodge, roll, dive cancel |
+| `LB + RB` | Point launch, web zip to perch |
+| `RB` | Web shooter |
+| `L3 + R3` or `F8` | Open the in-game settings overlay |
 
-Press **`L3 + R3`** (controller) or **`F8`** (keyboard) in-game to open the settings overlay. Settings are saved to `<GTAV>/TrevorSwing.ini`:
+## Settings
 
-| Key | Values | Description |
-| --- | --- | --- |
-| `control` | `fists` / `traversal` / `off` | `fists`: active when unarmed (default). `traversal`: always active. `off`: disabled. |
-| `all_perks` | `1` / `0` | Enable all traversal & combat skill perks (default `1`). |
-| `wings_mesh` | `1` / `0` | Render web wings mesh on Trevor during glide (default `1`). |
-| `rumble` | `msm2` / `off` | Controller haptics from Spider-Man 2 events (default `msm2`). |
-| `audio_volume` | `0..100` (step `10`) | Wwise audio volume (default `100`). |
-| `notices` | `1` / `0` | On-screen status notices (default `1`). |
-| `msm2_dir` | path | Path to your Marvel's Spider-Man 2 installation. |
+Changes made in the in-game overlay save to `<GTAV>/TrevorSwing.ini`:
 
-Core controller actions mirror Marvel's Spider-Man 2:
-- **RT**: Web swing / wall run / sprint
-- **A**: Jump / swing jump / charge jump / air dodge
-- **Y**: Web wings toggle (in air) / web strike / web throw (in combat)
-- **X**: Melee / air combat / hold for launcher or swing kick
-- **B**: Dodge / roll / dive cancel
-- **LB + RB**: Point launch / web zip to perch
-- **RB**: Web shooter
-
----
+| Key | Values | Default | Effect |
+| --- | --- | --- | --- |
+| `control` | `fists`, `traversal`, `off` | `fists` | `fists` activates when unarmed, `traversal` stays active, `off` disables the mod |
+| `all_perks` | `1`, `0` | `1` | Enables all traversal and combat perks |
+| `wings_mesh` | `1`, `0` | `1` | Renders the web wings mesh on Trevor during glide |
+| `rumble` | `msm2`, `off` | `msm2` | Plays controller haptics from Spider-Man 2 events |
+| `audio_volume` | `0`..`100` (step `10`) | `100` | Sets Wwise audio volume |
+| `notices` | `1`, `0` | `1` | Shows on-screen status notices |
+| `msm2_dir` | path | auto | Points to your Marvel's Spider-Man 2 installation |
 
 ## Uninstall
 
 ```bash
-./release/trevorswing.py uninstall --gta /path/to/GTAV_Enhanced
+./trevorswing.py uninstall --gta /path/to/GTAV_Enhanced
 ```
 
-Removes only files recorded in `TrevorSwing/install-manifest.json` and strips only `<Item>dlcpacks:/trevorswing/</Item>` from `newmods/common/data/dlclist.xml`. Existing saves, ScriptHookV, other `newmods/` packs, and pre-existing `RageOpenV.asi` are preserved. Pass `--purge-config` to also remove `TrevorSwing.ini`.
-
----
+Uninstall removes only the files listed in `TrevorSwing/install-manifest.json` and strips `<Item>dlcpacks:/trevorswing/</Item>` from `newmods/common/data/dlclist.xml`, leaving saves, ScriptHookV, other `newmods/` packs, and any pre-existing `RageOpenV.asi` intact. Pass `--purge-config` to remove `TrevorSwing.ini` as well.
 
 ## Troubleshooting
 
-- **Check installation state:** `./release/trevorswing.py status --gta /path/to/GTAV_Enhanced`
-- **Logs:** `<GTAV>/TrevorSwing/logs/TrevorSwing.log` and `<GTAV>/TrevorSwing/logs/wwise.log`
-- **Startup errors:** `<GTAV>/TrevorSwing.error.txt`
-- **Plugin didn't load:** verify `ScriptHookV.dll` + `dinput8.dll` are in `<GTAV>` and Steam Launch Options include `WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b" %command% -nobattleye`.
+Run `./trevorswing.py status --gta /path/to/GTAV_Enhanced` to verify all installed files and prerequisites.
+
+Runtime logs go to `<GTAV>/TrevorSwing/logs/TrevorSwing.log` and `<GTAV>/TrevorSwing/logs/wwise.log`. Startup failures write to `<GTAV>/TrevorSwing.error.txt`. If the plugin never loads, confirm `ScriptHookV.dll` and `dinput8.dll` are in `<GTAV>` and that your Steam launch options contain `WINEDLLOVERRIDES="dinput8=n,b;xinput1_4=n,b" %command% -nobattleye`.
+
+## License
+
+Licensed under the GNU General Public License v3.0. See [LICENSE](LICENSE).
