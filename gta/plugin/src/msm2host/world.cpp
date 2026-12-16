@@ -304,7 +304,7 @@ constexpr float kCoverMargin = 60.0f;
 }  // namespace
 
 void GtaWorld::loadCollision(const std::string& cacheDir) {
-    cache_ = std::make_unique<tse::Cache>(cacheDir);
+    cache_ = std::make_unique<tse::Cache>(cacheDir, tse::Cache::CollisionOnly);
     // The names the engine's views ask for (tse::WorldView, tse::CollisionWorld): the map-data group of a ymap or a
     // static bound, the name of a scripted root ymap; lower case.
     auto lower = [](std::string s) {

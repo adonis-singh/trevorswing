@@ -38,7 +38,7 @@ CacheFile::CacheFile(const std::string& path) : path_(path) {
     check();
 }
 
-CacheFile::~CacheFile() { UnmapViewOfFile(base_); }
+CacheFile::~CacheFile() { if (base_) UnmapViewOfFile(base_); }
 
 void CacheFile::release(const void*, size_t) const { fatal("CacheFile::release: GPU uploads only, not on Windows"); }
 #else
@@ -55,7 +55,7 @@ CacheFile::CacheFile(const std::string& path) : path_(path) {
     check();
 }
 
-CacheFile::~CacheFile() { munmap(const_cast<uint8_t*>(base_), size_); }
+CacheFile::~CacheFile() { if (base_) munmap(const_cast<uint8_t*>(base_), size_); }
 
 void CacheFile::release(const void* p, size_t n) const {
     const uintptr_t page = static_cast<uintptr_t>(sysconf(_SC_PAGESIZE));
@@ -74,6 +74,7 @@ void CacheFile::check() {
 }
 
 const fmt::SectionEntry& CacheFile::entry(std::string_view name) const {
+    if (!base_) fatal("cache file not mapped (requested section " + std::string(name) + ")");
     uint32_t n;
     std::memcpy(&n, base_ + 12, 4);
     auto* e = reinterpret_cast<const fmt::SectionEntry*>(base_ + 16);
@@ -92,5 +93,9 @@ Cache::Cache(const std::string& dir)
       fxtextures(dir + "/fxtextures.tsc"),
       sky(dir + "/sky.tsc"),
       cloudhats(dir + "/cloudhats.tsc") {}
+
+Cache::Cache(const std::string& dir, CollisionOnlyTag)
+    : world(dir + "/world.tsc"),
+      collision(dir + "/collision.tsc") {}
 
 }  // namespace tse

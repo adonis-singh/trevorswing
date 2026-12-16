@@ -14,6 +14,7 @@ namespace tse {
 
 class CacheFile {
 public:
+    CacheFile() = default;
     explicit CacheFile(const std::string& path);
     ~CacheFile();
     CacheFile(const CacheFile&) = delete;
@@ -44,9 +45,12 @@ private:
     const char* strings_ = nullptr;
 };
 
-// The whole imported cache of one region.
+// The whole imported cache of one region (or world + collision only for the GTA plugin).
 struct Cache {
+    struct CollisionOnlyTag {};
+    static constexpr CollisionOnlyTag CollisionOnly{};
     explicit Cache(const std::string& dir);
+    Cache(const std::string& dir, CollisionOnlyTag);
     CacheFile world, drawables, textures, collision, timecycle, heightmap, fxtextures, sky, cloudhats;
 };
 

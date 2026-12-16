@@ -41,6 +41,8 @@ void Settings::set(const std::string& k, const std::string& v) {
         audioVolume = n;
     }
     else if (k == "notices") notices = flag(k, v);
+    else if (k == "msm2_dir") msm2Dir = v;
+    else if (k == "data_dir") dataDir = v;
     else throw std::runtime_error("TrevorSwing.ini: unknown key " + k);
 }
 
@@ -66,6 +68,8 @@ void Settings::save(const std::string& path) const {
         << "rumble=" << (rumble ? "msm2" : "off") << "\n"
         << "audio_volume=" << audioVolume << "\n"
         << "notices=" << notices << "\n";
+    if (!msm2Dir.empty()) out << "msm2_dir=" << msm2Dir << "\n";
+    if (!dataDir.empty()) out << "data_dir=" << dataDir << "\n";
 }
 
 }  // namespace msm2host

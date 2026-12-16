@@ -24,8 +24,16 @@ from PIL import Image, ImageFilter
 ROOT = Path(__file__).resolve().parents[3]
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-YCDTOOL = [str(ROOT / "data/tools/dotnet10/dotnet"), str(ROOT / "data/gta/ycdtool/ycdtool.dll")]  # project-local .NET 10 runtime
-OUT = ROOT / "data/gta/spidersense"
+import os
+import shutil
+
+_DOTNET = os.environ.get("DOTNET") or (
+    str(ROOT / "data/tools/dotnet10/dotnet")
+    if (ROOT / "data/tools/dotnet10/dotnet").exists()
+    else (shutil.which("dotnet") or "dotnet")
+)
+YCDTOOL = [_DOTNET, os.environ.get("YCDTOOL_DLL") or str(ROOT / "data/gta/ycdtool/ycdtool.dll")]
+OUT = Path(os.environ.get("TS_FX_DIR") or (ROOT / "data/gta/spidersense"))
 HALO_SIZE, GLOW_SIZE = 512, 256
 BEAD_W, BEAD_H = 128, 256
 HALO_EDGE = 1.12   # the halo texture's half size in ring radii (the outer ring is 1.0)
@@ -141,10 +149,13 @@ def levels(rgba):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--web-dump", type=Path, help="the textures dumped by tests/host/webshell_material_host (web_fx.py): adds web_shape")
+    ap.add_argument("--web-from-msm2", action="store_true", help="extract web_shape directly from MSM2_DIR via webwings.texture_by_path")
+    ap.add_argument("--out", type=Path, default=OUT, help="output directory")
     args = ap.parse_args()
+    out_dir = args.out
     start = time.time()
-    OUT.mkdir(parents=True, exist_ok=True)
-    xml = OUT / "xml"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    xml = out_dir / "xml"
     tex = xml / "trevorswing_fx"
     tex.mkdir(parents=True, exist_ok=True)
     items = []
@@ -152,10 +163,25 @@ def main():
     if args.web_dump:
         import web_fx
         textures.append(("web_shape", web_fx.web_shape(args.web_dump)))
+    elif args.web_from_msm2:
+        import io
+        import webwings as ww
+        fmt, w, h, _mips, raw = ww.texture_by_path(r"textures\effects\i20\webs\webblanket\webblanket_fullshape_02.texture")
+        assert fmt in (71, 72), f"web_shape expected BC1, got dxgi {fmt}"
+        # Mip 1 (1024x1024)
+        at = max(1, w // 4) * max(1, h // 4) * 8
+        mw, mh = max(1, w >> 1), max(1, h >> 1)
+        size = max(1, mw // 4) * max(1, mh // 4) * 8
+        hdr = struct.pack("<4s7I44x", b"DDS ", 124, 0x1 | 0x2 | 0x4 | 0x1000 | 0x80000, mh, mw, size, 0, 1)
+        hdr += struct.pack("<8I", 32, 4, struct.unpack("<I", b"DX10")[0], 0, 0, 0, 0, 0) + struct.pack("<5I", 0x1000, 0, 0, 0, 0)
+        hdr += struct.pack("<5I", 71, 3, 0, 1, 0)
+        px = np.asarray(Image.open(io.BytesIO(hdr + raw[at : at + size])).convert("RGB"), np.float64) / 255.0
+        shade = 0.78 + 0.22 * px[..., 0]
+        textures.append(("web_shape", np.dstack([np.repeat(shade[..., None], 3, axis=2), px[..., 1]])))
     for name, rgba in textures:
         lv = levels(rgba)
         argb_dds(tex / f"{name}.dds", lv)
-        Image.fromarray(lv[0]).save(OUT / f"{name}.png")
+        Image.fromarray(lv[0]).save(out_dir / f"{name}.png")
         items.append(f""" <Item>
   <Name>{name}</Name>
   <Unk32 value="0" />
@@ -170,8 +196,8 @@ def main():
  </Item>""")
     (xml / "trevorswing_fx.ytd.xml").write_text('<?xml version="1.0" encoding="UTF-8"?>\n<TextureDictionary>\n' +
                                                 "\n".join(items) + "\n</TextureDictionary>\n")
-    subprocess.run(YCDTOOL + ["fromxml", str(xml / "trevorswing_fx.ytd.xml"), str(OUT / "trevorswing_fx.ytd")], check=True)
-    print(OUT / "trevorswing_fx.ytd", f"{time.time() - start:.1f} s")
+    subprocess.run(YCDTOOL + ["fromxml", str(xml / "trevorswing_fx.ytd.xml"), str(out_dir / "trevorswing_fx.ytd")], check=True)
+    print(out_dir / "trevorswing_fx.ytd", f"{time.time() - start:.1f} s")
 
 
 if __name__ == "__main__":

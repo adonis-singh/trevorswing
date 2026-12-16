@@ -1,7 +1,10 @@
 /.agent
 /data
+/dist
 build/
 build-mingw/
+release/build/
+/engine/src/boot/boot.inc
 *.log
 __pycache__/
 /swarm/board.md

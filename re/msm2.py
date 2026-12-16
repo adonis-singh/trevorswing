@@ -11,9 +11,9 @@ from functools import cached_property
 import numpy as np
 import pefile
 
-EXE = os.path.expanduser("~/Games/MSM2/Spider-Man2.exe")
+EXE = os.path.join(os.environ["MSM2_DIR"], "Spider-Man2.exe") if "MSM2_DIR" in os.environ else os.path.expanduser("~/Games/MSM2/Spider-Man2.exe")
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DATA = os.path.join(REPO, "data", "re")
+DATA = os.environ.get("TS_RE_DATA", os.path.join(REPO, "data", "re"))
 BASE = 0x140000000
 
 

@@ -46,7 +46,7 @@ case "${1:-}" in
     CORE="${TREVORSWING_CORE:-$ROOT/gta/plugin/build/TrevorSwingCore.dll}"
     # The plugin's data files: the list in the tree the core was built in (<tree>/gta/plugin/build/), so a
     # worktree's core gets the data it was written for.
-    DATA_ENV=$(sed -E "s|^([A-Z_]+)=(.*)$|\1='$ROOT/\2'|" "${CORE%/gta/plugin/build/*}/gta/harness/plugin_data.txt" | tr '\n' ' ')
+    DATA_ENV=$(while IFS='=' read -r k v; do [ -n "$k" ] && printf "%s='%s' " "$k" "${!k:-$ROOT/$v}"; done < "${CORE%/gta/plugin/build/*}/gta/harness/plugin_data.txt")
     # The tmux server runs in a scope of its own: started inside a caller's unit (session.py under systemd-run) it was that unit's,
     # and the unit's end took the server and the game with it (2026-10-15: a kept boot gone when its unit finished).
     systemd-run --user --scope --quiet --slice=games.slice tmux new-session -d -s "$SESSION" -x 200 -y 50 \

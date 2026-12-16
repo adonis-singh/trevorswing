@@ -8,9 +8,19 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(dirname "$HERE")"
 export GTA="${GTA_DIR:-$HOME/Games/GTAV}" HERE REPO
-export DOTNET="$REPO/data/tools/dotnet10/dotnet"   # project-local .NET 10 runtime (no system dotnet)
+if [ -z "${DOTNET:-}" ]; then
+    if [ -x "$REPO/data/tools/dotnet10/dotnet" ]; then
+        DOTNET="$REPO/data/tools/dotnet10/dotnet"
+    else
+        DOTNET="$(command -v dotnet)"
+    fi
+fi
+export DOTNET
+export CWEXTRACT_DLL="${CWEXTRACT_DLL:-$HERE/cwextract/bin/Release/net10.0/cwextract.dll}"
+export VOL_PYTHON="${VOL_PYTHON:-$([ -x "$HERE/.venv/bin/python" ] && echo "$HERE/.venv/bin/python" || command -v python3)}"
 JOBS="${1:-3}"
-W="$REPO/data/gta/world"
+export TS_GTA_ROOT="${TS_GTA_ROOT:-$REPO/data/gta}"
+W="$TS_GTA_ROOT/world"
 mkdir -p "$W"
 : > "$W/failed.txt"
 tile() {  # tile <x> <y>: the tile [x, x + 1500) x [y, y + 1500), on the 3 cores of a free slot
@@ -24,13 +34,13 @@ tile() {  # tile <x> <y>: the tile [x, x + 1500) x [y, y + 1500), on the 3 cores
         export TS_GTA_DATA="$d" OMP_NUM_THREADS=3 OPENBLAS_NUM_THREADS=3
         run() { taskset -c "$cpus" nice -n 10 "$@" >> "$d/log" 2>&1 || exit 1; }
         cd "$HERE"
-        run "$DOTNET" cwextract/bin/Release/net10.0/cwextract.dll "$GTA" "$d/collision" "${r[@]}" 3.0
-        run "$DOTNET" cwextract/bin/Release/net10.0/cwextract.dll "$GTA" "$d/collision_props" "${r[@]}" 0.3
-        run .venv/bin/python render.py heightmap
-        run .venv/bin/python features.py
-        run .venv/bin/python gen_volumes_v1.py npz
-        run .venv/bin/python candidates.py
-        run .venv/bin/python gen_ledgepaths.py npz
+        run "$DOTNET" "$CWEXTRACT_DLL" "$GTA" "$d/collision" "${r[@]}" 3.0
+        run "$DOTNET" "$CWEXTRACT_DLL" "$GTA" "$d/collision_props" "${r[@]}" 0.3
+        run "$VOL_PYTHON" render.py heightmap
+        run "$VOL_PYTHON" features.py
+        run "$VOL_PYTHON" gen_volumes_v1.py npz
+        run "$VOL_PYTHON" candidates.py
+        run "$VOL_PYTHON" gen_ledgepaths.py npz
         command rm -rf "$d/collision" "$d/collision_props" "$d/features"
         touch "$d/done"
     ) || echo "${x}_${y}" >> "$W/failed.txt"
@@ -44,4 +54,4 @@ for y in $(seq -4500 1500 7500); do
         echo "$x $y"
     done
 done | xargs -P "$JOBS" -L 1 bash -c 'tile "$@"' _
-"$HERE/.venv/bin/python" "$HERE/merge_world.py"
+"$VOL_PYTHON" "$HERE/merge_world.py"

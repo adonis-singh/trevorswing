@@ -43,8 +43,15 @@ sys.path.insert(0, str(ROOT / "assets"))
 from msm2lib import core  # noqa: E402
 from msm2lib.model import Skeleton  # noqa: E402
 
-EXTRACT = ROOT / "build/engine/tse_msm2_extract"  # engine/tools/msm2_extract.cpp (ninja -C build tse_msm2_extract)
-YCDTOOL = [str(ROOT / "data/tools/dotnet10/dotnet"), str(ROOT / "data/gta/ycdtool/ycdtool.dll")]
+import os
+
+EXTRACT = Path(os.environ.get("TS_MSM2_EXTRACT") or (ROOT / "build/engine/tse_msm2_extract"))
+_DOTNET = os.environ.get("DOTNET") or (
+    str(ROOT / "data/tools/dotnet10/dotnet")
+    if (ROOT / "data/tools/dotnet10/dotnet").exists()
+    else (shutil.which("dotnet") or "dotnet")
+)
+YCDTOOL = [_DOTNET, os.environ.get("YCDTOOL_DLL") or str(ROOT / "data/gta/ycdtool/ycdtool.dll")]
 MODEL = "characters\\hero\\hero_spiderman_webwings\\hero_spiderman_webwings.model"
 TEXTURE = "characters\\hero\\hero_spiderman_webwings_advanced\\textures\\hero_spiderman_webwings_advanced_%s.texture"
 MATERIAL = "hero_spiderman_webwings_advanced"
@@ -154,8 +161,9 @@ def frame(o, e, r):
 
 def gta_skeleton():
     """Trevor's bones: name -> bind position in model space (the ped drawables' vertex space), from inv_bind."""
+    data_dir = Path(os.environ.get("TS_DATA_DIR") or (ROOT / "data"))
     out = {}
-    for b in json.load(open(ROOT / "data/anim/gta_skeleton_player_two.json"))["bones"]:
+    for b in json.load(open(data_dir / "anim/gta_skeleton_player_two.json"))["bones"]:
         m = np.array(b["inv_bind"], float).reshape(4, 4)
         m[:, 3] = (0, 0, 0, 1)
         out[b["name"]] = np.linalg.inv(m)[3, :3]
@@ -182,24 +190,32 @@ def dat1(asset):
 MIP_BYTES = {71: 8, 72: 8, 83: 16, 98: 16, 99: 16}  # bytes per 4x4 block: BC1, BC1 sRGB, BC5, BC7, BC7 sRGB
 
 
-def texture(kind):
-    """(dxgi, width, height, full mip chain bytes): the HD entry's mips then the SD part's (assets.cpp LoadTexture)."""
-    path = TEXTURE % kind
+def texture_by_path(path):
+    """(dxgi, width, height, mips, full mip chain bytes) from MSM2 install via tse_msm2_extract."""
+    import tempfile
+
     asset = core.extract_by_name(path)
     _, secs = dat1(asset)
     h = secs[0x4EDE3593]
     sd_len, hd_len = struct.unpack_from("<II", h, 0)
     w, ht = struct.unpack_from("<HH", h, 8)
     fmt, sd_mips, hd_mips = h[24], h[26], h[27]
-    # The HD span's archives hold GDeflate blocks, which msm2lib does not decode: the engine's extractor does.
-    tmp = ROOT / "data/scratch/webwings_hd.bin"
-    subprocess.run([str(EXTRACT), core.GAME_DIR, path, "1", str(tmp)], check=True)
-    hd = tmp.read_bytes()
-    tmp.unlink()
+    if hd_len:
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td) / "hd.bin"
+            subprocess.run([str(EXTRACT), core.GAME_DIR, path, "1", str(tmp)], check=True)
+            hd = tmp.read_bytes()
+    else:
+        hd = b""
     assert len(hd) == hd_len, f"{path}: HD {len(hd)} bytes, header says {hd_len}"
     sizes = [max(1, (w >> m) // 4) * max(1, (ht >> m) // 4) * MIP_BYTES[fmt] for m in range(hd_mips + sd_mips)]
     assert sum(sizes[:hd_mips]) == hd_len and sum(sizes[hd_mips:]) == sd_len, f"{path}: mip sizes"
     return fmt, w, ht, hd_mips + sd_mips, hd + asset[len(asset) - sd_len:]
+
+
+def texture(kind):
+    """(dxgi, width, height, full mip chain bytes): the HD entry's mips then the SD part's (assets.cpp LoadTexture)."""
+    return texture_by_path(TEXTURE % kind)
 
 
 def dds(path, dxgi, w, h, mips, data):
@@ -213,17 +229,17 @@ def dds(path, dxgi, w, h, mips, data):
 
 def bc1_rgb(fmt, w, h, data):
     """The top mip of a BC1 texture as RGB (ImageMagick decodes a legacy DXT1 DDS)."""
+    import tempfile
+
     n = (w // 4) * (h // 4) * 8
-    tmp = ROOT / "data/scratch/webwings_bc1.dds"
-    hdr = struct.pack("<7I", 124, 0x1 | 0x2 | 0x4 | 0x1000 | 0x80000, h, w, n, 0, 1) + b"\0" * 44
-    hdr += struct.pack("<8I", 32, 0x4, 0x31545844, 0, 0, 0, 0, 0) + struct.pack("<5I", 0x1000, 0, 0, 0, 0)
-    tmp.write_bytes(b"DDS " + hdr + data[:n])
-    png = tmp.with_suffix(".png")
-    subprocess.run(["magick", str(tmp), str(png)], check=True)
-    rgb = np.asarray(Image.open(png).convert("RGB")).astype(np.float64) / 255
-    tmp.unlink()
-    png.unlink()
-    return rgb
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td) / "bc1.dds"
+        hdr = struct.pack("<7I", 124, 0x1 | 0x2 | 0x4 | 0x1000 | 0x80000, h, w, n, 0, 1) + b"\0" * 44
+        hdr += struct.pack("<8I", 32, 0x4, 0x31545844, 0, 0, 0, 0, 0) + struct.pack("<5I", 0x1000, 0, 0, 0, 0)
+        tmp.write_bytes(b"DDS " + hdr + data[:n])
+        png = tmp.with_suffix(".png")
+        subprocess.run(["magick", str(tmp), str(png)], check=True)
+        return np.asarray(Image.open(png).convert("RGB")).astype(np.float64) / 255
 
 
 def spec_texture(path, size=512):
@@ -277,13 +293,14 @@ def diffuse_texture(path):
 
 def bc7_rgba(w, h, blocks):
     """One BC7 mip as stored values, (h, w, 4) RGBA uint8 (ImageMagick decodes a DX10 DDS)."""
-    tmp = ROOT / "data/scratch/webwings_bc7.dds"
-    dds(tmp, 98, w, h, 1, blocks)
-    png = tmp.with_suffix(".png")
-    subprocess.run(["magick", str(tmp), "PNG32:" + str(png)], check=True)
-    rgba = np.array(Image.open(png).convert("RGBA"))
-    tmp.unlink()
-    png.unlink()
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as td:
+        tmp = Path(td) / "bc7.dds"
+        dds(tmp, 98, w, h, 1, blocks)
+        png = tmp.with_suffix(".png")
+        subprocess.run(["magick", str(tmp), "PNG32:" + str(png)], check=True)
+        rgba = np.array(Image.open(png).convert("RGBA"))
     assert rgba.shape == (h, w, 4), f"decoded {rgba.shape}"
     return rgba
 

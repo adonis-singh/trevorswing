@@ -9,7 +9,7 @@ from functools import lru_cache
 import lz4.block
 import numpy as np
 
-GAME_DIR = os.path.expanduser("~/Games/MSM2")
+GAME_DIR = os.environ.get("MSM2_DIR", os.path.expanduser("~/Games/MSM2"))
 
 DAT1_MAGIC = 0x44415431
 DSAR_MAGIC = 0x52415344

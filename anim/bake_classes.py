@@ -622,12 +622,20 @@ def bake_enemy(data, rt, stack, animset, label, group_of, exported, playable):
 def import_clips(data):
     """<data>/engine/cache/clips.tsc from GTA_CLIP_SETS and every <data>/anim/ycd/trevorswing@*.ycd, put in place by a
     rename so running readers keep the old file."""
+    if os.environ.get("TS_SKIP_CLIPS_TSC"):
+        return
     cache = os.path.join(data, "engine/cache")
     tmp = os.path.join(cache, "clips_import")
     os.makedirs(tmp, exist_ok=True)
     ycds = sorted(glob.glob(os.path.join(data, "anim/ycd/trevorswing@*.ycd")))
-    subprocess.run([os.path.join(REPO, "data/tools/dotnet10/dotnet"), os.path.join(REPO, "data/engine/bin/tsimport/tsimport.dll"), "--clips",
-                    os.path.expanduser("~/Games/GTAV"), tmp, *GTA_CLIP_SETS, *ycds], check=True)
+    dotnet = os.environ.get("DOTNET") or (
+        os.path.join(REPO, "data/tools/dotnet10/dotnet")
+        if os.path.exists(os.path.join(REPO, "data/tools/dotnet10/dotnet"))
+        else (shutil.which("dotnet") or "dotnet")
+    )
+    tsimport = os.environ.get("TSIMPORT_DLL") or os.path.join(REPO, "data/engine/bin/tsimport/tsimport.dll")
+    gta_dir = os.path.expanduser(os.environ.get("GTA_DIR") or "~/Games/GTAV")
+    subprocess.run([dotnet, tsimport, "--clips", gta_dir, tmp, *GTA_CLIP_SETS, *ycds], check=True)
     os.replace(os.path.join(tmp, "clips.tsc"), os.path.join(cache, "clips.tsc"))
     shutil.rmtree(tmp)
     print(f"{cache}/clips.tsc: {len(GTA_CLIP_SETS)} GTA clip sets, {len(ycds)} trevorswing dictionaries")

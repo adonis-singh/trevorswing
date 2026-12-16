@@ -7,17 +7,13 @@ import json
 import os
 import sys
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
 from msm2lib.core import extract_by_name
 from msm2lib.model import Skeleton
 
-DATA = os.path.join(os.path.dirname(__file__), "..", "data", "msm2")
+DATA = os.path.join(os.environ.get("TS_DATA_DIR") or os.path.join(os.path.dirname(__file__), "..", "data"), "msm2")
 
 MODELS = {
     "peter_spiderman": r"characters\hero\hero_spiderman\hero_spiderman_body.model",
@@ -29,6 +25,11 @@ MODELS = {
 
 
 def render(skel, world, path, title):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
     pos = world[:, 3, :3]
     fig, axes = plt.subplots(1, 2, figsize=(12, 9))
     for ax, (a, b, label) in zip(axes, [(0, 1, "front (X right, Y up)"), (2, 1, "side (Z fwd, Y up)")]):
@@ -52,9 +53,12 @@ def render(skel, world, path, title):
 
 
 def main():
+    args = [a for a in sys.argv[1:] if a != "--no-render"]
+    no_render = "--no-render" in sys.argv[1:]
     os.makedirs(os.path.join(DATA, "skeleton"), exist_ok=True)
-    os.makedirs(os.path.join(DATA, "renders"), exist_ok=True)
-    for key in sys.argv[1:] or MODELS:
+    if not no_render:
+        os.makedirs(os.path.join(DATA, "renders"), exist_ok=True)
+    for key in args or MODELS:
         path = MODELS[key]
         skel = Skeleton(extract_by_name(path))
         w = skel.world()
@@ -64,7 +68,8 @@ def main():
         j["bind_check_max_abs_error"] = err
         with open(os.path.join(DATA, "skeleton", key + ".json"), "w") as f:
             json.dump(j, f, indent=1)
-        render(skel, w, os.path.join(DATA, "renders", f"skeleton_{key}_bind.png"), f"{key} bind pose ({len(skel.names)} joints)")
+        if not no_render:
+            render(skel, w, os.path.join(DATA, "renders", f"skeleton_{key}_bind.png"), f"{key} bind pose ({len(skel.names)} joints)")
         print(f"{key}: {len(skel.names)} joints, bind*invbind max error {err:.2e}")
 
 

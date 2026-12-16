@@ -33,19 +33,27 @@ from scipy.spatial.transform import Rotation
 sys.path.insert(0, os.path.dirname(__file__))
 import ycdxml
 
+import shutil
+
 REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-GTA_SKEL = os.path.join(REPO, "data/anim/gta_skeleton_player_two.json")
+_DATA = os.environ.get("TS_DATA_DIR") or os.path.join(REPO, "data")
+GTA_SKEL = os.path.join(_DATA, "anim/gta_skeleton_player_two.json")
 # GTA's helper bones the clips hold at rest (clip_arrays): leg / arm IK targets and prop points.
 HELPERS = ("IK_L_Foot", "PH_L_Foot", "IK_R_Foot", "PH_R_Foot", "IK_L_Hand", "PH_L_Hand", "IK_R_Hand", "PH_R_Hand")
-CLIPS = os.path.join(REPO, "data/msm2/anim/peter")
+CLIPS = os.path.join(_DATA, "msm2/anim/peter")
 # Source actor -> (MSM2 skeleton, exported clips, bone map): Peter, and the GTA peds' enemy (anim/graph_data.py hunter).
 SOURCES = {
-    "peter": (os.path.join(REPO, "data/msm2/skeleton/peter_spiderman.json"), CLIPS, os.path.join(REPO, "anim/bonemap.tsv")),
-    "hunter": (os.path.join(REPO, "data/msm2/skeleton/hunter.json"), os.path.join(REPO, "data/msm2/anim/hunter"),
+    "peter": (os.path.join(_DATA, "msm2/skeleton/peter_spiderman.json"), CLIPS, os.path.join(REPO, "anim/bonemap.tsv")),
+    "hunter": (os.path.join(_DATA, "msm2/skeleton/hunter.json"), os.path.join(_DATA, "msm2/anim/hunter"),
                os.path.join(REPO, "anim/bonemap_hunter.tsv")),
 }
-OUT = os.path.join(REPO, "data/anim")
-YCDTOOL = [os.path.join(REPO, "data/tools/dotnet10/dotnet"), os.path.join(REPO, "data/gta/ycdtool/ycdtool.dll")]  # project-local .NET 10 runtime
+OUT = os.path.join(_DATA, "anim")
+_DOTNET = os.environ.get("DOTNET") or (
+    os.path.join(REPO, "data/tools/dotnet10/dotnet")
+    if os.path.exists(os.path.join(REPO, "data/tools/dotnet10/dotnet"))
+    else (shutil.which("dotnet") or "dotnet")
+)
+YCDTOOL = [_DOTNET, os.environ.get("YCDTOOL_DLL") or os.path.join(REPO, "data/gta/ycdtool/ycdtool.dll")]
 
 # MSM2 character space (X left, Y up, Z forward) -> GTA ped space (X right, Y forward, Z up)
 M = np.array([[-1.0, 0, 0], [0, 0, 1], [0, 1, 0]])

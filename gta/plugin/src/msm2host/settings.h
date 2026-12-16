@@ -18,6 +18,8 @@ struct Settings {
     bool rumble = true;        // MSM2's controller rumble while MSM2 has Trevor (else the pad stays still)
     int audioVolume = 100;     // MSM2's sounds' volume, percent (0 .. 100 in steps of 10)
     bool notices = true;       // the on-screen message of a fatal hand-back or of leaving the streamed map
+    std::string msm2Dir;       // path to the player's Marvel's Spider-Man 2 installation (Unix /... or Windows Z:\...)
+    std::string dataDir;       // path to TrevorSwing data folder (default: <game_dir>\TrevorSwing)
     // Reads key=value lines; a missing file leaves the defaults, an unknown key or value throws.
     void load(const std::string& path);
     void set(const std::string& key, const std::string& value);  // one key=value of the file

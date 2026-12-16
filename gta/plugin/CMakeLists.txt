@@ -1,14 +1,17 @@
 # TrevorSwing ScriptHookV plugin (Windows only; configured from the top level with cmake/mingw.cmake).
 #   TrevorSwing.asi      ScriptHookV-registered stub, loads and hot-reloads the core
 #   TrevorSwingCore.dll  all logic: control channel, host adapter (msm2host/), msm2port
-set(SHV_SDK $ENV{HOME}/Games/tools/scripthookv/sdk)
-set(NATIVEDB $ENV{HOME}/Games/tools/nativedb/natives.json)
-if(NOT EXISTS ${NATIVEDB})
-  file(DOWNLOAD https://raw.githubusercontent.com/alloc8or/gta5-nativedb-data/master/natives.json ${NATIVEDB}
-       STATUS dl)
-  list(GET dl 0 dl_code)
-  if(NOT dl_code EQUAL 0)
-    message(FATAL_ERROR "NativeDB download failed: ${dl}")
+set(SHV_SDK "$ENV{HOME}/Games/tools/scripthookv/sdk" CACHE PATH "ScriptHookV SDK directory (contains inc/types.h)")
+set(NATIVEDB "$ENV{HOME}/Games/tools/nativedb/natives.json" CACHE FILEPATH "GTA V NativeDB natives.json")
+if(NOT EXISTS "${NATIVEDB}")
+  set(NATIVEDB "${CMAKE_CURRENT_BINARY_DIR}/natives.json")
+  if(NOT EXISTS "${NATIVEDB}")
+    file(DOWNLOAD https://raw.githubusercontent.com/alloc8or/gta5-nativedb-data/master/natives.json "${NATIVEDB}"
+         STATUS dl)
+    list(GET dl 0 dl_code)
+    if(NOT dl_code EQUAL 0)
+      message(FATAL_ERROR "NativeDB download failed: ${dl}")
+    endif()
   endif()
 endif()
 

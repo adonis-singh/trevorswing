@@ -18,10 +18,6 @@ import os
 import re
 import sys
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(__file__))
@@ -30,7 +26,7 @@ from msm2lib.core import dag, extract_by_name
 from msm2lib.gltf import write_glb
 from msm2lib.model import Skeleton, local_matrix
 
-ROOT = os.path.join(os.path.dirname(__file__), "..", "data", "msm2")
+ROOT = os.path.join(os.environ.get("TS_DATA_DIR") or os.path.join(os.path.dirname(__file__), "..", "data"), "msm2")
 HEROES = {
     "peter": (r"characters\hero\hma_master\spiderman_traversal.animset",
               r"characters\hero\hero_spiderman\hero_spiderman_body.model"),
@@ -101,6 +97,11 @@ CHAINS = [("k", ["pelvis", "spine", "spine_B", "chest", "neck", "head", "head_en
 
 
 def render(sk, joint_map, s, q, t, root_trans, fps, title, path):
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
     frames = np.linspace(0, s.shape[0] - 1, 6).round().astype(int)
     idx = {n: i for i, n in enumerate(sk.names)}
     pelvis = idx["pelvis"]
@@ -131,9 +132,12 @@ def render(sk, joint_map, s, q, t, root_trans, fps, title, path):
 
 
 def main():
+    npz_only = "--npz-only" in sys.argv[1:]
+    heroes = [a for a in sys.argv[1:] if a != "--npz-only"] or list(HEROES)
     d = dag()
-    os.makedirs(os.path.join(ROOT, "renders"), exist_ok=True)
-    for hero in sys.argv[1:] or HEROES:
+    if not npz_only:
+        os.makedirs(os.path.join(ROOT, "renders"), exist_ok=True)
+    for hero in heroes:
         animset, model = HEROES[hero]
         sk = Skeleton(extract_by_name(model))
         hi = {int(h): i for i, h in enumerate(sk.hashes)}
@@ -162,16 +166,17 @@ def main():
                 rr, rt = motion[0], motion[1]
                 assert len(rt) == s.shape[0], (name, len(rt), s.shape[0])
             os.makedirs(os.path.join(out, cat), exist_ok=True)
-            extras = {"source": name, "fps": c.fps, "frames": int(s.shape[0]), "flags": f"{c.flags:#x}",
-                      "additive": additive, "root_motion": motion is not None}
-            write_glb(os.path.join(out, cat, base + ".glb"), sk, base, c.fps, s, q, t, jm, rr, rt, extras)
+            if not npz_only:
+                extras = {"source": name, "fps": c.fps, "frames": int(s.shape[0]), "flags": f"{c.flags:#x}",
+                          "additive": additive, "root_motion": motion is not None}
+                write_glb(os.path.join(out, cat, base + ".glb"), sk, base, c.fps, s, q, t, jm, rr, rt, extras)
             np.savez_compressed(os.path.join(out, cat, base + ".npz"), scale=s.astype(np.float32),
                                 rot=q.astype(np.float32), trans=t.astype(np.float32), joint_hashes=c.joint_hashes,
                                 joint_names=np.array(names), fps=c.fps, flags=c.flags,
                                 root_rot=rr.astype(np.float32), root_trans=rt.astype(np.float32))
             index.append((base, cat, s.shape[0], c.fps, c.joint_count, int((jm >= 0).sum()), additive,
                           *np.round(rt[-1], 3)))
-            if base in KEY[hero]:
+            if not npz_only and base in KEY[hero]:
                 os.makedirs(os.path.join(out, "key"), exist_ok=True)
                 with open(os.path.join(out, "key", base + ".json"), "w") as f:
                     json.dump({"clip": name, "fps": c.fps, "frame_count": int(s.shape[0]), "flags": f"{c.flags:#x}",

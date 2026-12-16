@@ -15,8 +15,9 @@ from extract_anims import HEROES  # noqa: E402
 from msm2lib.animset import S_CLASS_BUILT, S_CLASS_DATA, S_CLASS_LOOKUP, AnimSet  # noqa: E402
 from msm2lib.core import crc64_path, dag, extract_by_name, read_dat1_sections  # noqa: E402
 
+_RE_DIR = os.environ.get("TS_RE_DATA") or os.path.join(REPO, "data/re")
 HASHNAMES = {int(h, 16): n for h, _, n in (line.partition("\t") for line in open(
-    os.path.join(REPO, "data/re/hashnames.tsv"), errors="replace").read().splitlines())}
+    os.path.join(_RE_DIR, "hashnames.tsv"), errors="replace").read().splitlines())}
 
 
 class Blobs:

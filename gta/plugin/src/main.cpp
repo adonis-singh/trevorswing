@@ -67,8 +67,9 @@ std::string fmtv(V3 a) { return fmt("%.4f,%.4f,%.4f", a.x, a.y, a.z); }
 
 // ---------------------------------------------------------------- control channel
 
-std::string g_dir;  // Windows path of the control directory
-FILE* g_out = nullptr;
+std::string g_dir;       // Windows path of the control directory (harness) or logs directory (release)
+bool g_hasCtl = false;   // true only when TREVORSWING_CTL is set (dev/harness mode)
+FILE* g_out = nullptr;   // harness out.txt, or release logs\TrevorSwing.log
 long g_inOffset = 0;
 // `log <name>`: <name>.csv one row per frame; <name>_bones.csv Trevor's skeleton per frame, world position and world
 // rotation (GET_ENTITY_BONE_ROTATION) by bone index; <name>_world.csv the peds within kWorldRadius and the vehicles within kWorldRadiusVehicles;
@@ -99,6 +100,14 @@ void closeLog() {
 }
 
 void reply(long id, const char* status, const std::string& payload) {
+    if (!g_out) return;
+    if (!g_hasCtl) {
+        // Release log: record startup, errors, fatals and notices; skip high-rate harness events.
+        if (std::strcmp(status, "evt") == 0 &&
+            !(payload.starts_with("started ") || payload.starts_with("init_error ") ||
+              payload.starts_with("fatal") || payload.starts_with("fault") || payload.starts_with("notice ")))
+            return;
+    }
     fprintf(g_out, "%ld %s %s\n", id, status, payload.c_str());
     fflush(g_out);
 }
@@ -1660,7 +1669,9 @@ void handle(long id, const std::vector<std::string>& a) {
 }
 
 void pollCommands() {
+    if (!g_hasCtl) return;
     FILE* in = fopen((g_dir + "\\in.txt").c_str(), "rb");
+    if (!in) return;
     fseek(in, 0, SEEK_END);
     long size = ftell(in);
     if (size <= g_inOffset) {
@@ -1691,24 +1702,51 @@ void pollCommands() {
     }
 }
 
-void initChannel() {
-    const char* dir = getenv("TREVORSWING_CTL");
-    if (!dir) {
-        FILE* e = fopen("TrevorSwing.error.txt", "wb");
-        fprintf(e, "TREVORSWING_CTL not set\n");
+std::string toWinPath(const std::string& raw) {
+    std::string p = raw;
+    if (!p.empty() && p[0] == '/') p = "Z:" + p;
+    std::replace(p.begin(), p.end(), '/', '\\');
+    return p;
+}
+
+std::string exeDir() {
+    char exe[MAX_PATH];
+    DWORD n = GetModuleFileNameA(nullptr, exe, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return ".";
+    std::string p(exe, n);
+    size_t sep = p.find_last_of("\\/");
+    return sep == std::string::npos ? "." : p.substr(0, sep);
+}
+
+void writeErrorFile(const std::string& msg) {
+    if (FILE* e = fopen("TrevorSwing.error.txt", "wb")) {
+        fprintf(e, "%s\n", msg.c_str());
         fclose(e);
-        std::abort();
     }
-    g_dir = std::string("Z:") + dir;
-    for (char& ch : g_dir)
-        if (ch == '/') ch = '\\';
-    g_out = fopen((g_dir + "\\out.txt").c_str(), "ab");
-    if (!g_out) std::abort();
-    // Commands written before this plugin loaded belong to a previous run.
-    FILE* in = fopen((g_dir + "\\in.txt").c_str(), "rb");
-    fseek(in, 0, SEEK_END);
-    g_inOffset = ftell(in);
-    fclose(in);
+}
+
+void initChannel(const std::string& releaseLogDir) {
+    const char* dir = getenv("TREVORSWING_CTL");
+    if (dir && dir[0]) {
+        g_hasCtl = true;
+        g_dir = toWinPath(dir);
+        g_out = fopen((g_dir + "\\out.txt").c_str(), "ab");
+        if (!g_out) {
+            writeErrorFile("cannot open " + g_dir + "\\out.txt");
+            std::abort();
+        }
+        // Commands written before this plugin loaded belong to a previous run.
+        if (FILE* in = fopen((g_dir + "\\in.txt").c_str(), "rb")) {
+            fseek(in, 0, SEEK_END);
+            g_inOffset = ftell(in);
+            fclose(in);
+        }
+    } else {
+        g_hasCtl = false;
+        g_dir = releaseLogDir;
+        CreateDirectoryA(g_dir.c_str(), nullptr);
+        g_out = fopen((g_dir + "\\TrevorSwing.log").c_str(), "ab");
+    }
 }
 
 // A hardware fault in the script fiber ends GTA with no message. This writes the fault and the unwound stack as
@@ -1772,9 +1810,11 @@ LONG CALLBACK onFault(EXCEPTION_POINTERS* ep) {
     // In this DLL's code, or in the C / C++ runtime called from it (a bad pointer given to strlen is ours); not in GTA's own code under a native, which may handle it.
     const bool ours = inCore(ep->ContextRecord->Rip) || (coreFrame && (strstr(rip, "ucrtbase") || strstr(rip, "msvcrt") || strstr(rip, "libstdc++") || strstr(rip, "libgcc")));
     const bool recover = code != EXCEPTION_STACK_OVERFLOW && ours && recoverableHere();
-    fprintf(g_out, "0 evt %s code=0x%08lX rip=%s addr=0x%llx stack=%s\n", recover ? "fault_handback" : fatal ? "fatal fault" : "fault_outside", code, rip,
-            ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0ull, stack);
-    fflush(g_out);
+    if (g_out) {
+        fprintf(g_out, "0 evt %s code=0x%08lX rip=%s addr=0x%llx stack=%s\n", recover ? "fault_handback" : fatal ? "fatal fault" : "fault_outside", code, rip,
+                ep->ExceptionRecord->NumberParameters > 1 ? ep->ExceptionRecord->ExceptionInformation[1] : 0ull, stack);
+        fflush(g_out);
+    }
     flushLog();
     if (!recover) return EXCEPTION_CONTINUE_SEARCH;
     snprintf(g_faultWhat, sizeof g_faultWhat, "hardware fault code=0x%08lX rip=%s addr=0x%llx stack=%s", code, rip,
@@ -1797,8 +1837,10 @@ void onAbort(int) {
             n += a >= g_coreBase && a < g_coreEnd ? snprintf(g_faultWhat + n, sizeof g_faultWhat - n, "%llx,", static_cast<unsigned long long>(a - g_coreBase))
                                                   : snprintf(g_faultWhat + n, sizeof g_faultWhat - n, "?,");
         }
-        fprintf(g_out, "0 evt fault_handback abort %s\n", g_faultWhat);
-        fflush(g_out);
+        if (g_out) {
+            fprintf(g_out, "0 evt fault_handback abort %s\n", g_faultWhat);
+            fflush(g_out);
+        }
         flushLog();
         g_jumpArmed = false;
         faultJump();
@@ -1813,14 +1855,18 @@ void onAbort(int) {
     snprintf(g_faultWhat, sizeof g_faultWhat, "assert(%.200s) failed at %.160s:%u", expression, file, line);
     fprintf(stderr, "TrevorSwing: %s\n", g_faultWhat);
     if (recoverableHere()) {
-        fprintf(g_out, "0 evt fault_handback %s\n", g_faultWhat);
-        fflush(g_out);
+        if (g_out) {
+            fprintf(g_out, "0 evt fault_handback %s\n", g_faultWhat);
+            fflush(g_out);
+        }
         flushLog();
         g_jumpArmed = false;
         faultJump();
     }
-    fprintf(g_out, "0 evt fatal assert %s\n", g_faultWhat);
-    fflush(g_out);
+    if (g_out) {
+        fprintf(g_out, "0 evt fatal assert %s\n", g_faultWhat);
+        fflush(g_out);
+    }
     flushLog();
     std::abort();
 }
@@ -1857,42 +1903,50 @@ extern "C" BOOL APIENTRY DllMain(HMODULE, DWORD reason, LPVOID reserved) {
 // Called by the TrevorSwing.asi stub from its script fiber.
 extern "C" __declspec(dllexport) void core_init() {
     shv::load();
-    initChannel();
+    const std::string gameDir = exeDir();
+    g_iniPath = gameDir + "\\TrevorSwing.ini";
+    const bool hasCtlEnv = getenv("TREVORSWING_CTL") != nullptr && getenv("TREVORSWING_CTL")[0] != '\0';
+    g_play = !hasCtlEnv || (getenv("TREVORSWING_PLAY") != nullptr);
+    if (g_play) {
+        try {
+            g_settings.load(g_iniPath);
+        } catch (const std::exception& e) {
+            writeErrorFile(std::string("init_error ") + e.what());
+            std::abort();
+        }
+    }
+    const std::string dataDir = g_settings.dataDir.empty() ? (gameDir + "\\TrevorSwing") : toWinPath(g_settings.dataDir);
+    initChannel(dataDir + "\\logs");
     installFaultHandler();
     g_trevor = MISC::GET_HASH_KEY("player_two");
     g_michael = MISC::GET_HASH_KEY("player_zero");
     g_franklin = MISC::GET_HASH_KEY("player_one");
     try {
-        auto winPath = [](const char* var) {
-            const char* v = getenv(var);
-            if (!v) throw std::runtime_error(std::string(var) + " not set");
-            std::string p = std::string("Z:") + v;
-            std::replace(p.begin(), p.end(), '/', '\\');
-            return p;
+        auto envOr = [](const char* var, const std::string& fallback) {
+            if (const char* v = getenv(var); v && v[0]) return toWinPath(v);
+            return fallback;
         };
-        // TrevorSwingExeTls.dll is built next to the core (gta/plugin/CMakeLists.txt) and never reloaded with it.
-        const std::string core = winPath("TREVORSWING_CORE");
-        g_host.init(winPath("TREVORSWING_VOLUMES"), winPath("TREVORSWING_LEDGEPATHS"), winPath("TREVORSWING_TUNING"),
-                    winPath("TREVORSWING_ANIMGRAPH"),
-                    winPath("TREVORSWING_ENGINE_CACHE"), winPath("TREVORSWING_MSM2"),
-                    core.substr(0, core.find_last_of('\\') + 1) + "TrevorSwingExeTls.dll", g_dir + "\\wwise.log");
+        const std::string volumes = envOr("TREVORSWING_VOLUMES", dataDir + "\\volumes.tsvol");
+        const std::string ledgepaths = envOr("TREVORSWING_LEDGEPATHS", dataDir + "\\ledgepaths.tslp");
+        const std::string tuning = envOr("TREVORSWING_TUNING", dataDir + "\\tuning\\high_swings.tst");
+        const std::string animgraph = envOr("TREVORSWING_ANIMGRAPH", dataDir + "\\anim\\graph");
+        const std::string engineCache = envOr("TREVORSWING_ENGINE_CACHE", dataDir + "\\cache");
+        const std::string msm2 = envOr("TREVORSWING_MSM2", g_settings.msm2Dir.empty() ? std::string() : toWinPath(g_settings.msm2Dir));
+        if (msm2.empty())
+            throw std::runtime_error("msm2_dir is not set in TrevorSwing.ini (and TREVORSWING_MSM2 is unset)");
+        // TrevorSwingExeTls.dll lives next to the core (dataDir in release, or TREVORSWING_CORE's dir in harness mode).
+        std::string exeTls = dataDir + "\\TrevorSwingExeTls.dll";
+        if (const char* coreEnv = getenv("TREVORSWING_CORE"); coreEnv && coreEnv[0]) {
+            const std::string core = toWinPath(coreEnv);
+            exeTls = core.substr(0, core.find_last_of('\\') + 1) + "TrevorSwingExeTls.dll";
+        }
+        g_host.init(volumes, ledgepaths, tuning, animgraph, engineCache, msm2, exeTls, g_dir + "\\wwise.log");
     } catch (const std::exception& e) {
+        writeErrorFile(std::string("init_error ") + e.what());
         reply(0, "evt", std::string("init_error ") + e.what());
         std::abort();
     }
-    g_play = getenv("TREVORSWING_PLAY") != nullptr;
-    if (g_play) {
-        char exe[MAX_PATH];
-        GetModuleFileNameA(nullptr, exe, MAX_PATH);
-        g_iniPath = std::string(exe).substr(0, std::string(exe).find_last_of("\\/") + 1) + "TrevorSwing.ini";
-        try {
-            g_settings.load(g_iniPath);
-        } catch (const std::exception& e) {
-            reply(0, "evt", std::string("init_error ") + e.what());
-            std::abort();
-        }
-        applySettings();
-    }
+    if (g_play) applySettings();
     // The hang dump suspends and walks every thread. With GTA paused (pause menu, map) scripts stop ticking, it fires,
     // and unwinding a running thread can fault the game. Harness sessions only, never live play.
     if (!g_play) hangwatch::start(g_dir + "\\hang.txt");
@@ -2057,5 +2111,5 @@ extern "C" __declspec(dllexport) void core_shutdown() {
         CAMERA::DESTROY_CAM(g_cam, false);
     }
     closeLog();
-    fclose(g_out);
+    if (g_out) fclose(g_out);
 }

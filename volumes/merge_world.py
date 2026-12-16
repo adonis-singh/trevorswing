@@ -7,6 +7,7 @@ data/gta/ledgepaths/gta_ledgepaths_world{.tslp,_stats.json}. Downtown's volume a
 byte-identical to its own .tsvol and .tslp (checked; its npz holds the float64 points the .tslp was written from).
 """
 import json
+import os
 import struct
 from pathlib import Path
 
@@ -18,7 +19,7 @@ import gen_volumes_v1 as gv
 import runtime
 from msm2lib.core import crc64_path
 
-D = gc.REPO / "data" / "gta"
+D = Path(os.environ.get("TS_GTA_ROOT") or (gc.REPO / "data" / "gta"))
 TILE = 1500.0
 # The tile pipeline takes the sea bed's relief for buildings (run.sh's ground estimate is tuned on downtown, which has
 # no open sea): volumes and paths whose centre is under this height (m, GTA z; sea level 0) are dropped.
@@ -67,41 +68,55 @@ def check_downtown(world, own, n):
 
 
 def main():
-    downtown = json.loads((D / "collision" / "index.json").read_text())["region_xy"]
     keys = ["transform", "half_extents", "center", "radius", "u0", "flags", "label"]
-    v = np.load(D / "volumes" / "gta_swing_volumes_v1.npz")
-    labels_of(v)
-    parts, counts = [{k: v[k] for k in keys}], {"downtown": len(v["label"])}
-    paths = paths_of(D / "ledgepaths" / "gta_ledgepaths.npz", lambda label, i: crc64_path(f"trevorswing/ls/ledgepath/{label}/{i}"))
-    counts_lp = {"downtown": len(paths)}
+    downtown_idx = D / "collision" / "index.json"
+    has_downtown = downtown_idx.exists() and (D / "volumes" / "gta_swing_volumes_v1.npz").exists()
+    if has_downtown:
+        downtown = json.loads(downtown_idx.read_text())["region_xy"]
+        v = np.load(D / "volumes" / "gta_swing_volumes_v1.npz")
+        labels_of(v)
+        parts, counts = [{k: v[k] for k in keys}], {"downtown": len(v["label"])}
+        paths = paths_of(D / "ledgepaths" / "gta_ledgepaths.npz", lambda label, i: crc64_path(f"trevorswing/ls/ledgepath/{label}/{i}"))
+        counts_lp = {"downtown": len(paths)}
+    else:
+        downtown = None
+        parts, counts, paths, counts_lp = [], {}, [], {}
     for d, core in tiles():
         t = np.load(d / "volumes" / "gta_swing_volumes_v1.npz")
         labels_of(t)
-        keep = inside(t["center"], core) & ~inside(t["center"], downtown) & (t["center"][:, 2] >= SEA_BED)
+        keep = inside(t["center"], core) & (t["center"][:, 2] >= SEA_BED)
+        if downtown is not None:
+            keep = keep & ~inside(t["center"], downtown)
         parts.append({k: t[k][keep] for k in keys})
         counts[d.name] = int(keep.sum())
         tp = paths_of(d / "ledgepaths" / "gta_ledgepaths.npz",
                       lambda label, i, n=d.name: crc64_path(f"trevorswing/ls/ledgepath/{n}/{label}/{i}"))
         c = np.array([p["gta"].mean(0) for p in tp]).reshape(-1, 3)
-        keep = inside(c, core) & ~inside(c, downtown) & (c[:, 2] >= SEA_BED)
+        keep = inside(c, core) & (c[:, 2] >= SEA_BED)
+        if downtown is not None:
+            keep = keep & ~inside(c, downtown)
         paths += [p for p, k in zip(tp, keep) if k]
         counts_lp[d.name] = int(keep.sum())
     arrays = {k: np.concatenate([p[k] for p in parts]) for k in keys}
     arrays["label_names"] = np.array(gv.LABELS)
+    (D / "volumes").mkdir(parents=True, exist_ok=True)
+    (D / "ledgepaths").mkdir(parents=True, exist_ok=True)
     out = D / "volumes" / "gta_swing_volumes_world"
     np.savez_compressed(out.with_suffix(".npz"), **arrays)
     runtime.write(out.with_suffix(".tsvol"), arrays["transform"], arrays["half_extents"], arrays["flags"], arrays["label"])
     check = runtime.validate(out.with_suffix(".tsvol"), out.with_suffix(".npz"))
-    own = runtime.TsVol(D / "volumes" / "gta_swing_volumes_v1.tsvol")
-    assert runtime.TsVol(out.with_suffix(".tsvol")).rec[:own.n].tobytes() == own.rec.tobytes(), \
-        "downtown's volume records differ from gta_swing_volumes_v1.tsvol"
+    if has_downtown:
+        own = runtime.TsVol(D / "volumes" / "gta_swing_volumes_v1.tsvol")
+        assert runtime.TsVol(out.with_suffix(".tsvol")).rec[:own.n].tobytes() == own.rec.tobytes(), \
+            "downtown's volume records differ from gta_swing_volumes_v1.tsvol"
     stats = {"total": len(arrays["label"]), "per_tile": counts, "tsvol": check}
     Path(str(out) + "_stats.json").write_text(json.dumps(stats, indent=1))
     dat1 = gl.lf.dat1(gl.records(paths))
     lp = D / "ledgepaths" / "gta_ledgepaths_world.tslp"
     info = gl.write_tslp(lp, paths, dat1)
     info["validate"] = gl.validate(lp, paths)
-    check_downtown(lp, D / "ledgepaths" / "gta_ledgepaths.tslp", counts_lp["downtown"])
+    if has_downtown:
+        check_downtown(lp, D / "ledgepaths" / "gta_ledgepaths.tslp", counts_lp["downtown"])
     (D / "ledgepaths" / "gta_ledgepaths_world_stats.json").write_text(
         json.dumps({"paths": len(paths), "per_tile": counts_lp, "tslp": info}, indent=1))
     print(json.dumps({"volumes": stats["total"], "tsvol": check, "ledgepaths": len(paths), "tslp": info}, indent=1))

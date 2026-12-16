@@ -16,10 +16,11 @@ import sys
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(REPO, "assets"))
 sys.path.insert(0, os.path.join(REPO, "re"))
-from msm2lib.core import crc32_name  # noqa: E402
+from msm2lib import config as msm2_config  # noqa: E402
+from msm2lib.core import crc32_name, extract_by_name  # noqa: E402
 import reflect  # noqa: E402
 
-CONFIG = os.path.join(REPO, "data/msm2/configs/configs/hero/hero_swinganimconfig.config.json")
+CONFIG_ASSET = "configs/hero/hero_swinganimconfig.config"
 OUT = os.path.join(REPO, "data/anim/graph/swinganims.tsal")
 ENUMS = {"WeightModType": {"kSet": 0, "kAdd": 1, "kMultiply": 2}}
 DEFAULTS = {  # (type, member) -> value for members absent from the JSON
@@ -85,8 +86,10 @@ def rules(types, item, key, inner):
 
 
 def main():
+    out_path = sys.argv[1] if len(sys.argv) > 1 else OUT
     types, _ = reflect.load()
-    items = json.load(open(CONFIG))["Content"]["SwingAnimList"]["value"]
+    parsed = msm2_config.parse_config(extract_by_name(CONFIG_ASSET), typed=True)
+    items = parsed["Content"]["SwingAnimList"]["value"]
     out = [b"TSAL", struct.pack("<I", len(items))]
     for it in items:
         buf = bytearray(types["HeroSwingAnimItem"]["size"])
@@ -96,10 +99,10 @@ def main():
         struct.pack_into("<I", buf, 0xd0, len(conds))
         struct.pack_into("<I", buf, 0xe8, len(mods))
         out += [bytes(buf), struct.pack("<II", len(conds), len(mods))] + conds + mods
-    os.makedirs(os.path.dirname(OUT), exist_ok=True)
-    with open(OUT, "wb") as fh:
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    with open(out_path, "wb") as fh:
         fh.write(b"".join(out))
-    print(f"{len(items)} items -> {OUT}")
+    print(f"{len(items)} items -> {out_path}")
 
 
 if __name__ == "__main__":

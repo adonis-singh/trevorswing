@@ -31,11 +31,13 @@ File (little endian), "TSWAM001":
   connections  x {u64 source plug id, u64 target plug id} (between loaded nodes, asset order)
   blob, relocations (u32 blob offsets of 8-byte pointers holding blob offsets)
 """
+import os
 import struct
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
+RE_DATA = Path(os.environ.get("TS_RE_DATA", str(ROOT / "data/re")))
 sys.path.insert(0, str(ROOT / "assets"))
 sys.path.insert(0, str(ROOT / "anim"))
 from graph_data import TocIndex  # noqa: E402
@@ -52,7 +54,7 @@ PLUG_BASES = ("InputPlug", "OutputPlug", "WAMAnimVarietyInputPlug", "WAMAnimVari
 class Types:
     def __init__(self):
         self.by_name, self.by_hash = {}, {}
-        for line in open(ROOT / "data/re/reflect.tsv"):
+        for line in open(RE_DATA / "reflect.tsv"):
             if line.startswith("#"):
                 continue
             f = line.rstrip("\n").split("\t")
@@ -70,7 +72,7 @@ class Types:
         # node classes without members of their own are not in reflect.tsv; their name from the array's element type
         # hash (data/re/hashnames.tsv, or the field name's "<X>Nodes" -> "<X>NodeDef" when its crc is that hash).
         names = {}
-        for line in open(ROOT / "data/re/hashnames.tsv"):
+        for line in open(RE_DATA / "hashnames.tsv"):
             f = line.rstrip("\n").split("\t")
             if len(f) > 1:
                 names[int(f[0], 16)] = f[1]
@@ -118,7 +120,7 @@ class Enums:
 
     def __init__(self):
         self.plain, self.flags = {}, {}
-        for line in open(ROOT / "data/re/enums.tsv"):
+        for line in open(RE_DATA / "enums.tsv"):
             if line.startswith("#"):
                 continue
             kind, thash, _, name, value = line.rstrip("\n").split("\t")

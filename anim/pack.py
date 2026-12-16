@@ -18,26 +18,46 @@ same cdimage by name (REQUEST_STREAMED_TEXTURE_DICT("trevorswing_fx")).
 No original game file is modified. <game> is the directory of the instance GTA_INSTANCE (gta/harness/gtalock.py).
 
 Usage:
-  pack.py install <dict.ycd>...    build the pack from these dictionaries and install it with RageOpenV
-  pack.py remove                   remove RageOpenV, its ini/log and newmods/
+  pack.py build   <out_dlc.rpf> <dict.ycd>...    build dlc.rpf only
+  pack.py install <dict.ycd>...                  build the pack and install non-destructively into <GTA_DIR>
+  pack.py remove                                 remove TrevorSwing's DLC pack and dlclist entry without touching other mods
 """
+import os
+import re
 import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.append(str(ROOT / "gta" / "harness"))
-import gtalock  # noqa: E402
 
-GTA = gtalock.GAME
-YCDTOOL = [str(ROOT / "data/tools/dotnet10/dotnet"), str(ROOT / "data/gta/ycdtool/ycdtool.dll")]  # project-local .NET 10 runtime
-BUILD = ROOT / "data" / "anim" / "pack"
-DLCLIST = ROOT / "data" / "anim" / "gtafiles" / "dlclist.xml"
-WINGS = ROOT / "data" / "gta" / "webwings"
+
+def _default_gta() -> Path:
+    if os.environ.get("GTA_DIR"):
+        return Path(os.environ["GTA_DIR"]).expanduser()
+    sys.path.append(str(ROOT / "gta" / "harness"))
+    import gtalock  # noqa: E402
+
+    return gtalock.GAME
+
+
+def _ycdtool_cmd() -> list[str]:
+    dotnet = os.environ.get("DOTNET")
+    if not dotnet:
+        local = ROOT / "data/tools/dotnet10/dotnet"
+        dotnet = str(local) if local.exists() else (shutil.which("dotnet") or "dotnet")
+    dll = os.environ.get("YCDTOOL_DLL") or str(ROOT / "data/gta/ycdtool/ycdtool.dll")
+    return [dotnet, dll]
+
+
+GTA = _default_gta()
+YCDTOOL = _ycdtool_cmd()
+BUILD = Path(os.environ.get("TS_PACK_BUILD") or (ROOT / "data" / "anim" / "pack"))
+WINGS = Path(os.environ.get("TS_WINGS_DIR") or (ROOT / "data" / "gta" / "webwings"))
 WINGS_PED = "player_two_trevorswing"
-FX = ROOT / "data" / "gta" / "spidersense"
-ASI = ROOT / "data" / "anim" / "build" / "RageOpenV.asi"
+FX = Path(os.environ.get("TS_FX_DIR") or (ROOT / "data" / "gta" / "spidersense"))
+ASI = Path(os.environ.get("TS_RAGEOPENV_ASI") or (ROOT / "data" / "anim" / "build" / "RageOpenV.asi"))
+DLC_ENTRY = "dlcpacks:/trevorswing/"
 
 SETUP2 = """<?xml version="1.0" encoding="UTF-8"?>
 <SSetupData>
@@ -132,7 +152,31 @@ def ycdtool(*args: str) -> None:
 DICT_LIMIT = 128 << 20
 
 
-def build(ycds: list[Path]) -> Path:
+def merge_dlclist(xml_text: str) -> str:
+    """Idempotently add <Item>dlcpacks:/trevorswing/</Item> before </Paths> without disturbing other entries."""
+    if DLC_ENTRY in xml_text:
+        return xml_text
+    m = re.search(r"([ \t]*)</Paths>", xml_text)
+    if not m:
+        raise ValueError("dlclist.xml missing </Paths> tag")
+    indent = m.group(1)
+    item_indent = indent + ("\t" if "\t" in indent or not indent else "  ")
+    return xml_text[: m.start()] + f"{item_indent}<Item>{DLC_ENTRY}</Item>\n" + xml_text[m.start() :]
+
+
+def unmerge_dlclist(xml_text: str) -> str:
+    """Remove only the <Item>dlcpacks:/trevorswing/</Item> line from dlclist.xml."""
+    return re.sub(r"[ \t]*<Item>\s*dlcpacks:/trevorswing/\s*</Item>\r?\n?", "", xml_text)
+
+
+def extract_base_dlclist(gta_dir: Path, out_xml: Path) -> Path:
+    """Extract common/data/dlclist.xml directly from the player's GTA V Enhanced update/update.rpf."""
+    out_xml.parent.mkdir(parents=True, exist_ok=True)
+    ycdtool("extract", str(gta_dir), "update/update.rpf/common/data/dlclist.xml", str(out_xml))
+    return out_xml
+
+
+def build(ycds: list[Path], out_dlc: Path | None = None) -> Path:
     for y in ycds:
         assert y.stat().st_size < DICT_LIMIT, f"{y}: {y.stat().st_size} bytes, GTA's limit is {DICT_LIMIT}"
     shutil.rmtree(BUILD, ignore_errors=True)
@@ -142,41 +186,81 @@ def build(ycds: list[Path]) -> Path:
     clips = BUILD / "clip_trevorswing.rpf"
     ycdtool("rpf", str(clips), "OPEN", *[f"{y.name}={y}" for y in ycds])
     peds = BUILD / "trevorswing_peds.rpf"
-    ycdtool("rpf", str(peds), "OPEN", f"{WINGS_PED}/task_000_u.ydd={WINGS / 'task_000_u.ydd'}",
-            f"{WINGS_PED}/task_diff_000_a_uni.ytd={WINGS / 'task_diff_000_a_uni.ytd'}",
-            f"{WINGS_PED}.ymt={WINGS / (WINGS_PED + '.ymt')}", f"trevorswing_fx.ytd={FX / 'trevorswing_fx.ytd'}")
-    dlc = BUILD / "dlc.rpf"
-    ycdtool("rpf", str(dlc), "OPEN", f"setup2.xml={BUILD / 'setup2.xml'}", f"content.xml={BUILD / 'content.xml'}",
-            f"x64/anim/ingame/clip_trevorswing.rpf={clips}", f"x64/models/cdimages/trevorswing_peds.rpf={peds}",
-            f"common/data/{WINGS_PED}_shop.meta={WINGS / (WINGS_PED + '_shop.meta')}")
-    dlclist = DLCLIST.read_text()
-    assert "dlcpacks:/trevorswing/" not in dlclist
-    (BUILD / "dlclist.xml").write_text(dlclist.replace("\t</Paths>", "\t\t<Item>dlcpacks:/trevorswing/</Item>\n\t</Paths>"))
+    ycdtool(
+        "rpf",
+        str(peds),
+        "OPEN",
+        f"{WINGS_PED}/task_000_u.ydd={WINGS / 'task_000_u.ydd'}",
+        f"{WINGS_PED}/task_diff_000_a_uni.ytd={WINGS / 'task_diff_000_a_uni.ytd'}",
+        f"{WINGS_PED}.ymt={WINGS / (WINGS_PED + '.ymt')}",
+        f"trevorswing_fx.ytd={FX / 'trevorswing_fx.ytd'}",
+    )
+    dlc = out_dlc or (BUILD / "dlc.rpf")
+    dlc.parent.mkdir(parents=True, exist_ok=True)
+    ycdtool(
+        "rpf",
+        str(dlc),
+        "OPEN",
+        f"setup2.xml={BUILD / 'setup2.xml'}",
+        f"content.xml={BUILD / 'content.xml'}",
+        f"x64/anim/ingame/clip_trevorswing.rpf={clips}",
+        f"x64/models/cdimages/trevorswing_peds.rpf={peds}",
+        f"common/data/{WINGS_PED}_shop.meta={WINGS / (WINGS_PED + '_shop.meta')}",
+    )
     return dlc
 
 
-def install(ycds: list[Path]) -> None:
+def install(ycds: list[Path], gta_dir: Path | None = None) -> None:
+    gta = gta_dir or GTA
     dlc = build(ycds)
-    mods = GTA / "newmods"
-    shutil.rmtree(mods, ignore_errors=True)
-    (mods / "common" / "data").mkdir(parents=True)
-    (mods / "dlcpacks" / "trevorswing").mkdir(parents=True)
-    shutil.copy2(BUILD / "dlclist.xml", mods / "common" / "data" / "dlclist.xml")
-    shutil.copy2(dlc, mods / "dlcpacks" / "trevorswing" / "dlc.rpf")
-    shutil.copy2(ASI, GTA / "RageOpenV.asi")
-    (GTA / "RageOpenV.ini").write_text(INI)
-    print(f"installed RageOpenV.asi and newmods/ with {[y.name for y in ycds]} and the web wings ({WINGS_PED})")
+    mods = gta / "newmods"
+    dlclist_path = mods / "common" / "data" / "dlclist.xml"
+    dlc_dest = mods / "dlcpacks" / "trevorswing" / "dlc.rpf"
+    dlclist_path.parent.mkdir(parents=True, exist_ok=True)
+    dlc_dest.parent.mkdir(parents=True, exist_ok=True)
+
+    # Preserve existing user newmods/common/data/dlclist.xml if present; otherwise extract from player's update.rpf.
+    if dlclist_path.exists():
+        base_xml = dlclist_path.read_text(encoding="utf-8")
+    else:
+        tmp_xml = BUILD / "base_dlclist.xml"
+        extract_base_dlclist(gta, tmp_xml)
+        base_xml = tmp_xml.read_text(encoding="utf-8")
+
+    dlclist_path.write_text(merge_dlclist(base_xml), encoding="utf-8")
+    shutil.copy2(dlc, dlc_dest)
+    if not (gta / "RageOpenV.asi").exists():
+        shutil.copy2(ASI, gta / "RageOpenV.asi")
+    if not (gta / "RageOpenV.ini").exists():
+        (gta / "RageOpenV.ini").write_text(INI, encoding="utf-8")
+    print(f"installed trevorswing DLC into {mods} with {[y.name for y in ycds]} and the web wings ({WINGS_PED})")
 
 
-def remove() -> None:
-    for f in ("RageOpenV.asi", "RageOpenV.ini", "RageOpenV.log"):
-        (GTA / f).unlink(missing_ok=True)
-    shutil.rmtree(GTA / "newmods", ignore_errors=True)
-    print("removed RageOpenV and newmods/")
+def remove(gta_dir: Path | None = None, remove_rageopenv: bool = False) -> None:
+    gta = gta_dir or GTA
+    mods = gta / "newmods"
+    shutil.rmtree(mods / "dlcpacks" / "trevorswing", ignore_errors=True)
+
+    dlclist_path = mods / "common" / "data" / "dlclist.xml"
+    if dlclist_path.exists():
+        updated = unmerge_dlclist(dlclist_path.read_text(encoding="utf-8"))
+        dlclist_path.write_text(updated, encoding="utf-8")
+
+    # Only remove RageOpenV if explicitly requested AND no other dlcpacks remain in newmods/dlcpacks.
+    dlcpacks = mods / "dlcpacks"
+    other_packs = [p for p in dlcpacks.iterdir()] if dlcpacks.exists() else []
+    if remove_rageopenv and not other_packs:
+        for f in ("RageOpenV.asi", "RageOpenV.ini", "RageOpenV.log"):
+            (gta / f).unlink(missing_ok=True)
+    print(f"removed trevorswing DLC from {mods} (preserved existing mods and dlclist entries)")
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "install":
+    if len(sys.argv) < 2:
+        raise SystemExit(__doc__)
+    if sys.argv[1] == "build":
+        build([Path(p).resolve() for p in sys.argv[3:]], Path(sys.argv[2]).resolve())
+    elif sys.argv[1] == "install":
         install([Path(p).resolve() for p in sys.argv[2:]])
     elif sys.argv[1] == "remove":
         remove()

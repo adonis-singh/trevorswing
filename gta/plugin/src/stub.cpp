@@ -1,6 +1,7 @@
-// TrevorSwing.asi: ScriptHookV script that hosts the hot-reloadable core (TrevorSwingCore.dll).
-// Each load copies the core from $TREVORSWING_CORE to a fresh temp file so the build output is never locked.
-// The core's tick returns 1 when it received the "reload" command.
+// TrevorSwing.asi: ScriptHookV script that hosts TrevorSwingCore.dll.
+// Normal install: loads <asi_dir>\TrevorSwing\TrevorSwingCore.dll directly, with no env vars.
+// Dev/harness mode ($TREVORSWING_CORE set): copies the core to a fresh temp file so the build output is never locked
+// and reloads it when core_tick() returns 1.
 #include <windows.h>
 
 #include <cstdio>
@@ -15,35 +16,52 @@ using InitFn = void (*)();
 using TickFn = int (*)();
 using ShutdownFn = void (*)();
 
+HMODULE g_self = nullptr;
 HMODULE g_core = nullptr;
 TickFn g_tick = nullptr;
 ShutdownFn g_shutdown = nullptr;
 int g_generation = 0;
 
-std::string winPath(const char* unixPath) {
-    std::string p = std::string("Z:") + unixPath;
+std::string toWinPath(const char* raw) {
+    std::string p(raw);
+    if (!p.empty() && p[0] == '/') p = "Z:" + p;
     for (char& c : p)
         if (c == '/') c = '\\';
     return p;
 }
 
+std::string selfDir() {
+    char buf[MAX_PATH];
+    DWORD n = GetModuleFileNameA(g_self, buf, MAX_PATH);
+    if (n == 0 || n >= MAX_PATH) return ".";
+    std::string p(buf, n);
+    size_t sep = p.find_last_of("\\/");
+    return sep == std::string::npos ? "." : p.substr(0, sep);
+}
+
 void fail(const std::string& msg) {
     FILE* e = fopen("TrevorSwing.error.txt", "wb");
-    fprintf(e, "%s\n", msg.c_str());
-    fclose(e);
+    if (e) {
+        fprintf(e, "%s\n", msg.c_str());
+        fclose(e);
+    }
     std::abort();
 }
 
 void loadCore() {
-    const char* src = getenv("TREVORSWING_CORE");
-    if (!src) fail("TREVORSWING_CORE not set");
-    char tmp[MAX_PATH];
-    GetTempPathA(MAX_PATH, tmp);
-    std::string dst = std::string(tmp) + "TrevorSwingCore." + std::to_string(GetCurrentProcessId()) + "." +
-                      std::to_string(++g_generation) + ".dll";
-    if (!CopyFileA(winPath(src).c_str(), dst.c_str(), FALSE)) fail("cannot copy core from " + winPath(src));
-    g_core = LoadLibraryA(dst.c_str());
-    if (!g_core) fail("cannot load " + dst);
+    std::string loadPath;
+    if (const char* src = getenv("TREVORSWING_CORE"); src && src[0]) {
+        const std::string srcWin = toWinPath(src);
+        char tmp[MAX_PATH];
+        GetTempPathA(MAX_PATH, tmp);
+        loadPath = std::string(tmp) + "TrevorSwingCore." + std::to_string(GetCurrentProcessId()) + "." +
+                   std::to_string(++g_generation) + ".dll";
+        if (!CopyFileA(srcWin.c_str(), loadPath.c_str(), FALSE)) fail("cannot copy core from " + srcWin);
+    } else {
+        loadPath = selfDir() + "\\TrevorSwing\\TrevorSwingCore.dll";
+    }
+    g_core = LoadLibraryA(loadPath.c_str());
+    if (!g_core) fail("cannot load " + loadPath);
     auto init = reinterpret_cast<InitFn>(GetProcAddress(g_core, "core_init"));
     g_tick = reinterpret_cast<TickFn>(GetProcAddress(g_core, "core_tick"));
     g_shutdown = reinterpret_cast<ShutdownFn>(GetProcAddress(g_core, "core_shutdown"));
@@ -72,6 +90,7 @@ void scriptMain() {
 
 BOOL APIENTRY DllMain(HMODULE module, DWORD reason, LPVOID reserved) {
     if (reason == DLL_PROCESS_ATTACH) {
+        g_self = module;
         shv::load();
         shv::scriptRegister(module, scriptMain);
     } else if (reason == DLL_PROCESS_DETACH && !reserved) {
